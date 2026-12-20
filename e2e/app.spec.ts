@@ -96,3 +96,38 @@ test('an export applies the saturation setting to the pixels', async ({ page }) 
       .toBeLessThanOrEqual(1);
   });
 });
+
+// Errors used to go through window.alert, which blocks the page (UX-04 in the audit). They now
+// show in the page and stay until dismissed.
+test('a failed export shows an error the user can dismiss', async ({ page }) => {
+  const dialogs: string[] = [];
+  page.on('dialog', (dialog) => {
+    dialogs.push(dialog.message());
+    void dialog.dismiss();
+  });
+  await stubImagery(page);
+  await page.goto(viewLink({
+    currentTime: '2026-12-19T12:00',
+    activeLayers: { rgb: true, vis: false, ir: false },
+    language: 'fr',
+  }));
+  await expect(page.locator('.leaflet-tile-loaded').first()).toBeVisible();
+
+  await page.keyboard.press('d');
+  const downloadButton = page.getByRole('button', { name: /^Télécharger/ }).last();
+  await expect(downloadButton).toBeEnabled();
+  // From here on every image request fails, so the export cannot load its source.
+  await page.route(/^https:\/\/view\.eumetsat\.int\//, (route) => route.abort());
+  await downloadButton.click();
+
+  const error = page.getByRole('alert');
+  // The export retries each image a few times before it gives up.
+  await expect(error).toBeVisible({ timeout: 30_000 });
+  await expect(error).toContainText(/export/i);
+  // Still there after the share toast would have gone.
+  await page.waitForTimeout(3000);
+  await expect(error).toBeVisible();
+  await error.getByRole('button', { name: 'Fermer' }).click();
+  await expect(error).toHaveCount(0);
+  expect(dialogs).toEqual([]);
+});
