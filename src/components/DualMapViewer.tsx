@@ -15,6 +15,8 @@ import {
   sanitizeUtcMinuteValue,
   IR_STYLES,
   sanitizeActiveLayers,
+  ARCHIVE_START,
+  clampAdjustment,
   STORAGE_KEYS,
   type ActiveLayers,
   type HdEnhancementPreset,
@@ -489,7 +491,7 @@ export default function DualMapViewer() {
   const [activeLayers, setActiveLayers] = useState<ActiveLayers>(() => {
     const fromShare = sharedSnapshot?.activeLayers;
     if (fromShare) return sanitizeActiveLayers(fromShare);
-    const stored = readStoredJson<ActiveLayers>(STORAGE_KEYS.activeLayers, DEFAULT_ACTIVE_LAYERS);
+    const stored = readStoredJson<unknown>(STORAGE_KEYS.activeLayers, DEFAULT_ACTIVE_LAYERS);
     return sanitizeActiveLayers(stored);
   });
   const [fireHotspotEnabled, setFireHotspotEnabled] = useState<boolean>(() => {
@@ -608,28 +610,28 @@ export default function DualMapViewer() {
     if (!sharedSnapshot) return;
 
     if (typeof sharedSnapshot.visBrightness === 'number') {
-      setVisBrightness(Math.max(0.6, Math.min(1.8, sharedSnapshot.visBrightness)));
+      setVisBrightness(clampAdjustment('visBrightness', sharedSnapshot.visBrightness));
     }
     if (typeof sharedSnapshot.visContrast === 'number') {
-      setVisContrast(Math.max(0.6, Math.min(2, sharedSnapshot.visContrast)));
+      setVisContrast(clampAdjustment('visContrast', sharedSnapshot.visContrast));
     }
     if (typeof sharedSnapshot.rgbSaturation === 'number') {
-      setRgbSaturation(Math.max(0.5, Math.min(2, sharedSnapshot.rgbSaturation)));
+      setRgbSaturation(clampAdjustment('rgbSaturation', sharedSnapshot.rgbSaturation));
     }
     if (typeof sharedSnapshot.rgbHdOpacity === 'number') {
-      setRgbHdOpacity(Math.max(0.1, Math.min(1, sharedSnapshot.rgbHdOpacity)));
+      setRgbHdOpacity(clampAdjustment('rgbHdOpacity', sharedSnapshot.rgbHdOpacity));
     }
     if (typeof sharedSnapshot.sandwichOpacity === 'number') {
-      setSandwichOpacity(Math.max(0.1, Math.min(1, sharedSnapshot.sandwichOpacity)));
+      setSandwichOpacity(clampAdjustment('sandwichOpacity', sharedSnapshot.sandwichOpacity));
     }
     if (typeof sharedSnapshot.fireHotspotOpacity === 'number') {
-      setFireHotspotOpacity(Math.max(0.1, Math.min(1, sharedSnapshot.fireHotspotOpacity)));
+      setFireHotspotOpacity(clampAdjustment('fireHotspotOpacity', sharedSnapshot.fireHotspotOpacity));
     }
     if (typeof sharedSnapshot.fireHotspotMinRedBlueDiff === 'number') {
-      setFireHotspotMinRedBlueDiff(Math.max(0, Math.min(255, sharedSnapshot.fireHotspotMinRedBlueDiff)));
+      setFireHotspotMinRedBlueDiff(clampAdjustment('fireHotspotMinRedBlueDiff', sharedSnapshot.fireHotspotMinRedBlueDiff));
     }
     if (typeof sharedSnapshot.fireHotspotMinBrightness === 'number') {
-      setFireHotspotMinBrightness(Math.max(0, Math.min(255, sharedSnapshot.fireHotspotMinBrightness)));
+      setFireHotspotMinBrightness(clampAdjustment('fireHotspotMinBrightness', sharedSnapshot.fireHotspotMinBrightness));
     }
     if (typeof sharedSnapshot.autoReduceVisAtNight === 'boolean') {
       setAutoReduceVisAtNight(sharedSnapshot.autoReduceVisAtNight);
@@ -638,28 +640,28 @@ export default function DualMapViewer() {
       setHdEnhanceEnabled(sharedSnapshot.hdEnhanceEnabled);
     }
     if (typeof sharedSnapshot.hdEnhanceStrength === 'number') {
-      setHdEnhanceStrength(Math.max(0, Math.min(1, sharedSnapshot.hdEnhanceStrength)));
+      setHdEnhanceStrength(clampAdjustment('hdEnhanceStrength', sharedSnapshot.hdEnhanceStrength));
     }
     if (typeof sharedSnapshot.hdEnhanceSharpen === 'number') {
-      setHdEnhanceSharpen(Math.max(0, Math.min(1, sharedSnapshot.hdEnhanceSharpen)));
+      setHdEnhanceSharpen(clampAdjustment('hdEnhanceSharpen', sharedSnapshot.hdEnhanceSharpen));
     }
     if (typeof sharedSnapshot.hdEnhanceRadius === 'number') {
-      setHdEnhanceRadius(Math.max(0.5, Math.min(3, sharedSnapshot.hdEnhanceRadius)));
+      setHdEnhanceRadius(clampAdjustment('hdEnhanceRadius', sharedSnapshot.hdEnhanceRadius));
     }
     if (typeof sharedSnapshot.hdEnhanceLocalContrast === 'number') {
-      setHdEnhanceLocalContrast(Math.max(0, Math.min(1, sharedSnapshot.hdEnhanceLocalContrast)));
+      setHdEnhanceLocalContrast(clampAdjustment('hdEnhanceLocalContrast', sharedSnapshot.hdEnhanceLocalContrast));
     }
     if (typeof sharedSnapshot.hdEnhanceHighlightProtection === 'number') {
-      setHdEnhanceHighlightProtection(Math.max(0, Math.min(1, sharedSnapshot.hdEnhanceHighlightProtection)));
+      setHdEnhanceHighlightProtection(clampAdjustment('hdEnhanceHighlightProtection', sharedSnapshot.hdEnhanceHighlightProtection));
     }
     if (typeof sharedSnapshot.hdEnhanceSaturationAdjust === 'number') {
-      setHdEnhanceSaturationAdjust(Math.max(-20, Math.min(30, sharedSnapshot.hdEnhanceSaturationAdjust)));
+      setHdEnhanceSaturationAdjust(clampAdjustment('hdEnhanceSaturationAdjust', sharedSnapshot.hdEnhanceSaturationAdjust));
     }
     if (typeof sharedSnapshot.hdEnhanceNoiseReduction === 'number') {
-      setHdEnhanceNoiseReduction(Math.max(0, Math.min(1, sharedSnapshot.hdEnhanceNoiseReduction)));
+      setHdEnhanceNoiseReduction(clampAdjustment('hdEnhanceNoiseReduction', sharedSnapshot.hdEnhanceNoiseReduction));
     }
     if (typeof sharedSnapshot.hdEnhanceShadowProtection === 'number') {
-      setHdEnhanceShadowProtection(Math.max(0, Math.min(1, sharedSnapshot.hdEnhanceShadowProtection)));
+      setHdEnhanceShadowProtection(clampAdjustment('hdEnhanceShadowProtection', sharedSnapshot.hdEnhanceShadowProtection));
     }
     if (
       sharedSnapshot.hdEnhancePreset === 'natural'
@@ -1084,6 +1086,8 @@ export default function DualMapViewer() {
 
     if (newTime > maxTime) {
       setCurrentTime(latestAvailableTime);
+    } else if (newTimeStr < ARCHIVE_START) {
+      setCurrentTime(ARCHIVE_START);
     } else {
       setCurrentTime(newTimeStr);
     }
@@ -1930,7 +1934,11 @@ export default function DualMapViewer() {
       });
     } catch (err) {
       console.error('Export failed:', err);
-      alert(isWmsCorsBlocked(err) ? t('exportCorsBlocked') : t('exportFailedAlert'));
+      const isTimeUnavailable = err instanceof Error && err.message === WMS_TIME_UNAVAILABLE;
+      alert(
+        isWmsCorsBlocked(err) ? t('exportCorsBlocked')
+          : isTimeUnavailable ? t('exportTimeUnavailable') : t('exportFailedAlert'),
+      );
     } finally {
       setIsExporting(false);
     }
@@ -2042,6 +2050,9 @@ export default function DualMapViewer() {
       const tag = target?.tagName?.toLowerCase() ?? '';
       const isEditable = target?.isContentEditable || tag === 'input' || tag === 'textarea' || tag === 'select';
       if (isEditable) return;
+      // Cmd/Ctrl/Alt combinations belong to the browser: Cmd+R used to reset every adjustment
+      // instead of reloading the page.
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
 
       const key = event.key;
       const lowerKey = key.toLowerCase();
