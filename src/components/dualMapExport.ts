@@ -72,7 +72,18 @@ type DownloadSatellitePackOptions = {
 type RenderSatelliteFramesOptions = Omit<DownloadSatellitePackOptions, 'currentTime'> & {
   currentTime: string;
   maxDimension?: number;
+  /**
+   * Fetch RGB and VIS as `image/vnd.jpeg-png`: JPEG where the image is opaque, PNG where it has
+   * transparency (the edge of the disc). An RGB tile measured 137 KB in PNG and 13 KB this way.
+   * For the animation and the previews only (OPT-01 in the audit): the still export keeps PNG,
+   * so "PNG (sans perte)" stays lossless. IR and fires stay PNG everywhere.
+   */
+  compactSources?: boolean;
 };
+
+/** The source format of the RGB and VIS images: see `compactSources`. */
+const COMPACT_SOURCE_FORMAT = 'image/vnd.jpeg-png';
+const LOSSLESS_SOURCE_FORMAT = 'image/png';
 
 export type GifPaletteMode = 'per-frame' | 'global';
 export type GifDitherLevel = 'none' | 'low' | 'medium' | 'high';
@@ -519,8 +530,9 @@ function buildWmsUrl(
   width: number,
   height: number,
   isoTime: string,
+  format: string = LOSSLESS_SOURCE_FORMAT,
 ) {
-  return `${WMS_URL_DIRECT}?service=WMS&request=GetMap&layers=${encodeURIComponent(layer)}&styles=${encodeURIComponent(style)}&format=image/png&transparent=true&version=1.1.1&srs=EPSG:3857&bbox=${bbox}&width=${width}&height=${height}&time=${encodeURIComponent(isoTime)}`;
+  return `${WMS_URL_DIRECT}?service=WMS&request=GetMap&layers=${encodeURIComponent(layer)}&styles=${encodeURIComponent(style)}&format=${format}&transparent=true&version=1.1.1&srs=EPSG:3857&bbox=${bbox}&width=${width}&height=${height}&time=${encodeURIComponent(isoTime)}`;
 }
 
 /**
@@ -662,9 +674,11 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     getVisibleCities,
     imageFormat = 'png',
     onProgress,
+    compactSources = false,
   } = options;
 
   if (requestedKinds.length === 0) return { width: 0, height: 0, files: [] };
+  const colourSourceFormat = compactSources ? COMPACT_SOURCE_FORMAT : LOSSLESS_SOURCE_FORMAT;
 
   // Computed fresh from this call's own `currentTime` (rather than passed in once by the
   // caller) so animation exports get each frame's own correct day/night state — this function
@@ -760,8 +774,8 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     || hasNightFallbackKind;
 
   const [imgVis, imgRgb, imgIr, imgFiretemp] = await Promise.all([
-    needsVis ? loadImage(buildWmsUrl(LAYER_VIS, '', bbox, width, height, isoTime)) : Promise.resolve(undefined),
-    needsRgb ? loadImage(buildWmsUrl(LAYER_RGB, '', bbox, width, height, isoTime)) : Promise.resolve(undefined),
+    needsVis ? loadImage(buildWmsUrl(LAYER_VIS, '', bbox, width, height, isoTime, colourSourceFormat)) : Promise.resolve(undefined),
+    needsRgb ? loadImage(buildWmsUrl(LAYER_RGB, '', bbox, width, height, isoTime, colourSourceFormat)) : Promise.resolve(undefined),
     needsIr ? loadImage(buildWmsUrl(LAYER_IR, irStyle, bbox, width, height, isoTime)) : Promise.resolve(undefined),
     fireHotspotEnabled ? loadImage(buildWmsUrl(LAYER_FIRETEMP, '', bbox, width, height, isoTime)) : Promise.resolve(undefined),
   ]);
@@ -1252,7 +1266,7 @@ export async function downloadSatellitePack(options: DownloadSatellitePackOption
 export async function generateExportPreviews(
   options: Omit<DownloadSatellitePackOptions, 'onProgress' | 'maxDimension' | 'imageFormat'>,
 ): Promise<Array<{ kind: ExportKind; url: string }>> {
-  const { files } = await renderSatelliteFrames({ ...options, maxDimension: 360 });
+  const { files } = await renderSatelliteFrames({ ...options, maxDimension: 360, compactSources: true });
   return files.map(({ descriptor, blob }) => ({ kind: descriptor.kind, url: URL.createObjectURL(blob) }));
 }
 
@@ -1280,42 +1294,73 @@ export async function renderAnimationFrameBlobs(options: RenderAnimationFramesOp
   const frameBlobs: Blob[] = [];
   const skipped: string[] = [];
 
-  for (let index = 0; index < frameTimes.length; index += 1) {
-    // Checked between frames rather than mid-frame: a frame is four parallel GetMap round-trips
-    // and a canvas pass, and abandoning one halfway leaves nothing worth keeping anyway. Without
-    // this the loop ran to completion after a cancel, and cancelling then relaunching put two
-    // full renders on a rate-limited endpoint at once.
-    if (signal?.aborted) throw new Error(RENDER_CANCELLED);
-    const time = frameTimes[index];
-    let frame;
-    try {
-      frame = await renderSatelliteFrames({
-        ...shared,
-        currentTime: time,
-        requestedKinds: [kind],
-        maxDimension,
-      });
-    } catch (error) {
-      // MTG does not publish every ten-minute slot: a scan can be missing, and GeoServer answers
-      // a request for one with `InvalidDimensionValue`. That is an ordinary gap in the archive,
-      // not a failure of the export — dropping the frame and carrying on is what the user wants.
-      // Aborting instead is what made a twelve-hour animation fail outright around frame 18 of 73
-      // while a three-hour one, short enough to miss every gap, always worked.
-      if (error instanceof Error && error.message === WMS_TIME_UNAVAILABLE) {
-        skipped.push(time);
-        onFrameProgress?.((index + 1) / frameTimes.length);
-        continue;
+  // A few frames at a time rather than one by one (OPT-02 in the audit). Measured against the
+  // real server, RGB+VIS at 1280 px: a 3 h animation took 52 to 60 s one frame at a time and 16 to
+  // 24 s three at a time; a 12 h one 205 s, 104 s two at a time and 85 s three at a time, the rate
+  // limit's delays absorbed by the retries. Browsers allow about eight requests per host at once:
+  // three frames when a frame needs two layers, two when it needs more.
+  const kindLayers = getExportKindLayers(kind);
+  const layersPerFrame = [kindLayers.rgb, kindLayers.vis, kindLayers.ir, shared.fireHotspotEnabled].filter(Boolean).length;
+  const framesInFlight = Math.min(frameTimes.length, layersPerFrame <= 2 ? 3 : 2);
+  const results: Array<Blob | null> = frameTimes.map(() => null);
+  const skippedIndexes: number[] = [];
+  let nextIndex = 0;
+  let finished = 0;
+  let failed = false;
+
+  const renderNextFrames = async () => {
+    while (!failed && nextIndex < frameTimes.length) {
+      // Checked between frames rather than mid-frame: a frame is four parallel GetMap round-trips
+      // and a canvas pass, and abandoning one halfway leaves nothing worth keeping anyway. Without
+      // this the loop ran to completion after a cancel, and cancelling then relaunching put two
+      // full renders on a rate-limited endpoint at once.
+      if (signal?.aborted) throw new Error(RENDER_CANCELLED);
+      const index = nextIndex;
+      nextIndex += 1;
+      const time = frameTimes[index];
+      let frame;
+      try {
+        frame = await renderSatelliteFrames({
+          ...shared,
+          currentTime: time,
+          requestedKinds: [kind],
+          maxDimension,
+          compactSources: true,
+        });
+      } catch (error) {
+        // MTG does not publish every ten-minute slot: a scan can be missing, and GeoServer answers
+        // a request for one with `InvalidDimensionValue`. That is an ordinary gap in the archive,
+        // not a failure of the export — dropping the frame and carrying on is what the user wants.
+        // Aborting instead is what made a twelve-hour animation fail outright around frame 18 of 73
+        // while a three-hour one, short enough to miss every gap, always worked.
+        if (error instanceof Error && error.message === WMS_TIME_UNAVAILABLE) {
+          skippedIndexes.push(index);
+          finished += 1;
+          onFrameProgress?.(finished / frameTimes.length);
+          continue;
+        }
+        // The other workers stop after their current frame.
+        failed = true;
+        throw error;
       }
-      throw error;
-    }
 
-    if (frame.files.length === 0) {
-      throw new Error(`No render output for frame at ${time}`);
-    }
+      if (frame.files.length === 0) {
+        failed = true;
+        throw new Error(`No render output for frame at ${time}`);
+      }
 
-    frameBlobs.push(frame.files[0].blob);
-    onFrameProgress?.((index + 1) / frameTimes.length);
-  }
+      results[index] = frame.files[0].blob;
+      finished += 1;
+      onFrameProgress?.(finished / frameTimes.length);
+    }
+  };
+
+  await Promise.all(Array.from({ length: framesInFlight }, renderNextFrames));
+  // Frames finish out of order: put them, and the gaps, back in time order.
+  results.forEach((blob) => {
+    if (blob) frameBlobs.push(blob);
+  });
+  skippedIndexes.sort((a, b) => a - b).forEach((index) => skipped.push(frameTimes[index]));
 
   if (frameBlobs.length === 0) {
     throw new Error(WMS_TIME_UNAVAILABLE);

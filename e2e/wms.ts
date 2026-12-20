@@ -36,9 +36,15 @@ export function solidPng(width: number, height: number, [r, g, b]: [number, numb
  * resizing it. Everything else (the freshness probe, the border files) is refused, which the app
  * must survive anyway.
  */
-export async function stubImagery(target: BrowserContext | Page): Promise<{ imageRequests: () => number }> {
+export type ImageRequest = { layer: string; format: string; width: number };
+
+export async function stubImagery(target: BrowserContext | Page): Promise<{
+  imageRequests: () => number;
+  /** Every GetMap so far. The body is a PNG whatever format was asked for: check the format here. */
+  requests: () => ImageRequest[];
+}> {
   const cache = new Map<string, Buffer>();
-  let imageRequests = 0;
+  const requests: ImageRequest[] = [];
   await target.route(/^https:\/\/view\.eumetsat\.int\//, async (route) => {
     const url = new URL(route.request().url());
     const param = (name: string) => url.searchParams.get(name) ?? url.searchParams.get(name.toUpperCase());
@@ -46,8 +52,8 @@ export async function stubImagery(target: BrowserContext | Page): Promise<{ imag
       await route.abort();
       return;
     }
-    imageRequests += 1;
     const width = Number(param('width'));
+    requests.push({ layer: param('layers') ?? '', format: param('format') ?? '', width });
     const height = Number(param('height'));
     const key = `${width}x${height}`;
     if (!cache.has(key)) cache.set(key, solidPng(width, height, STUB_COLOR));
@@ -59,7 +65,7 @@ export async function stubImagery(target: BrowserContext | Page): Promise<{ imag
     });
   });
   await target.route(/^https:\/\/raw\.githubusercontent\.com\//, (route) => route.abort());
-  return { imageRequests: () => imageRequests };
+  return { imageRequests: () => requests.length, requests: () => [...requests] };
 }
 
 /** A `?view=` link, built the way the app's own share button builds it. */
