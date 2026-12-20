@@ -96,3 +96,16 @@
   `.city-dot`'s `position: absolute` still works with no explicit position on
   `.city-label`, since Leaflet's own `absolute` is already a valid containing
   block for it.
+
+- **Changing the time switches every layer at once.** `applyTime` first
+  prewarms the new time (`prewarmTilesForTime`, up to
+  `TIME_PREWARM_TIMEOUT_MS`): the WMS tile URLs, and the source URLs of the
+  canvas layers, which each expose `tileUrlsAt(map, coords, isoTime)` and are
+  loaded with `crossOrigin` so they hit the same cache entry the canvas will
+  read. Only then does it call `setParams` on the WMS layers and set
+  `displayedTime`. The fire and cloud-only IR layers, and the solar elevation
+  that drives the night blend, follow `displayedTime`, never `currentTime`:
+  keyed on `currentTime`, they used to switch the moment the slider moved,
+  so on a slow server the fires of the new time sat over the base of the old
+  one for seconds. `e2e/time-switch.spec.ts` delays one time by 3 s and
+  checks that no layer shows it before the base does.
