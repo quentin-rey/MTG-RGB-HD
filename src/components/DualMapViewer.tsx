@@ -2,30 +2,32 @@ import React, { useEffect, useRef, useState } from 'react';
 import 'leaflet/dist/leaflet.css';
 import { Check, Download, Loader2, Monitor, Moon, Share2, Sun } from 'lucide-react';
 import {
-  DEFAULT_ACTIVE_LAYERS,
+  ARCHIVE_START,
+  clampAdjustment,
+  computeHdPreviewBoost,
   computeLayerBlendState,
+  computeLayerFilterValues,
+  DEFAULT_ACTIVE_LAYERS,
   fetchVerifiedLatestAvailableTime,
-  getRenderedWmsLayers,
   getAvailableExportKindsFromLayers,
   getExportFileBaseName,
-  getHdEnhancementProfile,
   getLatestAvailableTime,
+  getRenderedWmsLayers,
+  IR_STYLES,
+  isHdEnhancementActive,
+  NO_HD_PREVIEW,
+  readStoredJson,
+  safeSetLocalStorage,
+  sanitizeActiveLayers,
   sanitizeMapOptions,
   sanitizeUtcDateValue,
   sanitizeUtcMinuteValue,
-  IR_STYLES,
-  sanitizeActiveLayers,
-  ARCHIVE_START,
-  clampAdjustment,
   STORAGE_KEYS,
+  themedClass,
   type ActiveLayers,
+  type ExportKind,
   type HdEnhancementPreset,
   type MapOptions,
-  readStoredJson,
-  RGB_VIS_FUSION,
-  safeSetLocalStorage,
-  themedClass,
-  type ExportKind,
   type MapViewState,
 } from './dualMapViewerShared';
 import { getTranslator, type Language } from './i18n';
@@ -1012,9 +1014,6 @@ export default function DualMapViewer() {
     };
   }, [renderedWmsLayersKey]);
 
-  const rgbLegacyFusionSaturationBoost = isRgbVisOnlyMode ? RGB_VIS_FUSION.rgbSaturationBoost : 1;
-  const rgbLegacyFusionBrightnessBoost = isRgbVisOnlyMode ? RGB_VIS_FUSION.rgbBrightnessBoost : 1;
-  const hdPresetProfile = getHdEnhancementProfile(hdEnhancePreset);
 
   const applyHdSliderChange = (apply: () => void) => {
     apply();
@@ -1037,29 +1036,32 @@ export default function DualMapViewer() {
     setHdEnhanceNoiseReduction(values.noiseReduction);
     setHdEnhanceShadowProtection(values.shadowProtection);
   };
-  const hdSharpenWeight = hdEnhanceEnabled ? hdEnhanceStrength * hdEnhanceSharpen * hdPresetProfile.sharpen : 0;
-  const hdContrastWeight = hdEnhanceEnabled ? hdEnhanceStrength * hdEnhanceLocalContrast * hdPresetProfile.contrast : 0;
-  const hdHighlightCut = hdEnhanceEnabled ? hdEnhanceHighlightProtection * hdEnhanceStrength * 0.08 : 0;
-  const hdShadowLift = hdEnhanceEnabled ? hdEnhanceShadowProtection * hdEnhanceStrength * 0.06 : 0;
-  const hdSaturationFactor = hdEnhanceEnabled
-    ? 1 + (hdEnhanceSaturationAdjust / 100) * hdEnhanceStrength * hdPresetProfile.saturation
-    : 1;
-  const hdPreviewBoost = 1 + hdSharpenWeight * 0.18;
-  const hdPreviewVisBrightnessBoost = Math.max(0.7, 1 + hdShadowLift - hdHighlightCut + hdSharpenWeight * 0.04);
-  const hdPreviewVisContrastBoost = 1 + hdContrastWeight * 0.24;
-  const rgbLayerEffectiveSaturation = rgbSaturation * rgbLegacyFusionSaturationBoost * hdPreviewBoost;
-  const rgbLayerEffectiveBrightness = rgbVisOnlyNightBrightness * rgbLegacyFusionBrightnessBoost * hdPreviewVisBrightnessBoost;
-  // Upper-bounded like visHdLegacyBrightness/visHdLegacyContrast below: rgbSaturation alone goes up to
-  // 2.0, and rgbLegacyFusionSaturationBoost (1.45x, always applied in RGB+VIS-only mode) stacks on top of
-  // it unbounded, so without a ceiling this can exceed ~1.9 even with HD disabled. That range renders fine
-  // in Chromium but washes out to a flat yellow-olive with no visible clouds in Safari/WebKit (its filter
-  // pipeline color-manages saturate() against the display's gamut, e.g. wide-gamut P3 Macs, and clips
-  // harder than Chromium at extreme values) — confirmed by a user report that only reproduced on Safari
-  // and only past this range. 1.8 sits above the default (~1.67 with default rgbSaturation) so the slider
-  // still has room to move, but keeps it out of the confirmed-bad zone.
-  const rgbLayerEffectiveSaturationWithHd = Math.min(1.8, Math.max(0.4, rgbLayerEffectiveSaturation * hdSaturationFactor));
-  const visHdLegacyBrightness = Math.min(2, visBrightness * RGB_VIS_FUSION.visBrightnessBoost * hdPreviewVisBrightnessBoost);
-  const visHdLegacyContrast = Math.min(2.4, visContrast * RGB_VIS_FUSION.visContrastBoost * hdPreviewVisContrastBoost);
+  // HD enhancement acts on RGB+VIS only, here as in the export; elsewhere its setting is kept but
+  // has no effect (FCT-07 in the audit).
+  const isHdActive = isHdEnhancementActive(activeLayers, hdEnhanceEnabled);
+  const {
+    rgbSaturation: rgbLayerEffectiveSaturationWithHd,
+    rgbBrightness: rgbLayerEffectiveBrightness,
+    visFusionBrightness: visHdLegacyBrightness,
+    visFusionContrast: visHdLegacyContrast,
+  } = computeLayerFilterValues({
+    rgbVisFusion: isRgbVisOnlyMode,
+    rgbSaturation,
+    visBrightness,
+    visContrast,
+    rgbVisOnlyNightBrightness,
+    hdPreview: isHdActive
+      ? computeHdPreviewBoost({
+        strength: hdEnhanceStrength,
+        sharpen: hdEnhanceSharpen,
+        localContrast: hdEnhanceLocalContrast,
+        highlightProtection: hdEnhanceHighlightProtection,
+        shadowProtection: hdEnhanceShadowProtection,
+        saturationAdjust: hdEnhanceSaturationAdjust,
+        preset: hdEnhancePreset,
+      })
+      : NO_HD_PREVIEW,
+  });
   const availableExportKinds: ExportKind[] = getAvailableExportKindsFromLayers(activeLayers);
   const selectedExportKinds = availableExportKinds.filter((kind) => selectedExports[kind]);
   // The one kind an animation is rendered as: the composite of whatever layers are on.
@@ -1620,7 +1622,7 @@ export default function DualMapViewer() {
 
       const safeStart = cached.frames[0].replace('T', '_').replace(/:/g, '-');
       const safeEnd = cached.frames[cached.frames.length - 1].replace('T', '_').replace(/:/g, '-');
-      const baseName = getExportFileBaseName(animationKind, hdEnhanceEnabled);
+      const baseName = getExportFileBaseName(animationKind, isHdActive);
       saveAs(blob, `MTG_ANIMATION_${baseName}_${playbackQuality}px_${safeStart}_to_${safeEnd}.${format}`);
     } catch (error) {
       console.error('Playback download failed:', error);
@@ -2573,7 +2575,7 @@ export default function DualMapViewer() {
           return `${width}x${height}`;
           /* oxlint-enable react/refs */
         })()}
-        hdEnhanceEnabled={hdEnhanceEnabled}
+        hdEnhanceEnabled={isHdActive}
         isExporting={isExporting}
         isNightIrFallbackActive={isNightIrFallbackActive}
         isOpen={isExportModalOpen}
