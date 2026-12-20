@@ -44,8 +44,11 @@
   `hdEnhanceEnabled` is actually on — `getExportBadge`/`getExportFileBaseName`
   in `dualMapViewerShared.ts` are the single source for that naming, used by
   both the export pipeline and the download modal's filename preview so they
-  can't disagree) builder applies the `RGB_VIS_FUSION` boost constants
-  (`dualMapViewerShared.ts`) to the **raw** WMS images (`rgbRawCanvas`/
+  can't disagree; both are given `isHdEnhancementActive()`, true in RGB+VIS
+  alone, so a three-layer pack's RGB+VIS file is no longer enhanced) builder
+  takes its filter values from `computeLayerFilterValues()` and its dusk
+  dimming and VIS opacity from its own kind's blend (`kindBlendFor('hd')`, not
+  the active layers'), and applies them to the **raw** WMS images (`rgbRawCanvas`/
   `visRawCanvas`/`irTempCanvas`), not to `rgbTempCanvas`/`visTempCanvas` (which
   already have the plain user-slider filter baked in for the standalone
   'rgb'/'vis' exports) — re-filtering an already-filtered canvas silently

@@ -3,8 +3,13 @@ import { describe, expect, it } from 'vitest';
 import {
   ARCHIVE_START,
   clampAdjustment,
+  computeHdPreviewBoost,
   computeLayerBlendState,
+  computeLayerFilterValues,
   DEFAULT_ACTIVE_LAYERS,
+  isHdEnhancementActive,
+  NO_HD_PREVIEW,
+  RGB_SATURATION_CEILING,
   sanitizeActiveLayers,
   sanitizeMapOptions,
   sanitizeUtcDateValue,
@@ -171,5 +176,50 @@ describe('computeLayerBlendState', () => {
         "RGB+VIS+IR @ -10° base=ir visOverlay=0 irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
       ]
     `);
+  });
+});
+
+describe('HD enhancement', () => {
+  it.each(COMBINATIONS)('applies in %s only when the view is exactly RGB+VIS', (name, layers) => {
+    expect(isHdEnhancementActive(layers, true)).toBe(name === 'RGB+VIS');
+    expect(isHdEnhancementActive(layers, false)).toBe(false);
+  });
+
+  it('previews nothing at zero strength', () => {
+    expect(computeHdPreviewBoost({
+      strength: 0, sharpen: 1, localContrast: 1, highlightProtection: 1, shadowProtection: 1, saturationAdjust: 30, preset: 'punchy',
+    })).toEqual(NO_HD_PREVIEW);
+  });
+});
+
+describe('computeLayerFilterValues', () => {
+  const base = { visBrightness: 1, visContrast: 1, rgbVisOnlyNightBrightness: 1 };
+
+  // The ceiling applies to both renderers, in every view: the export used to go up to 2.9.
+  it.each([
+    ['RGB alone', false, 2, RGB_SATURATION_CEILING],
+    ['RGB alone below the ceiling', false, 1.6, 1.6],
+    ['RGB+VIS, boosted past the ceiling', true, 2, RGB_SATURATION_CEILING],
+    ['RGB+VIS, boosted below it', true, 1, 1.45],
+  ])('caps the RGB saturation: %s', (_name, rgbVisFusion, rgbSaturation, expected) => {
+    expect(computeLayerFilterValues({ ...base, rgbVisFusion, rgbSaturation }).rgbSaturation).toBeCloseTo(expected, 6);
+  });
+
+  it('keeps the HD preview inside the ceiling', () => {
+    const values = computeLayerFilterValues({
+      ...base,
+      rgbVisFusion: true,
+      rgbSaturation: 1.2,
+      hdPreview: { saturation: 1.5, brightness: 1.1, visContrast: 1.3 },
+    });
+    expect(values.rgbSaturation).toBe(RGB_SATURATION_CEILING);
+    expect(values.rgbBrightness).toBeCloseTo(1.12 * 1.1, 6);
+    expect(values.visFusionContrast).toBeCloseTo(1.2 * 1.3, 6);
+  });
+
+  it('caps the VIS values blended over RGB', () => {
+    const values = computeLayerFilterValues({ ...base, rgbVisFusion: true, rgbSaturation: 1, visBrightness: 1.8, visContrast: 2 });
+    expect(values.visFusionBrightness).toBe(2);
+    expect(values.visFusionContrast).toBe(2.4);
   });
 });

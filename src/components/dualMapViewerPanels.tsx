@@ -1391,7 +1391,8 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                   </div>
                 )}
 
-                {activeLayers.vis && (
+                {/* RGB+VIS only: see isHdEnhancementActive. */}
+                {activeLayers.vis && !activeLayers.ir && (
                   <div className="space-y-2">
                     <p className={`text-[11px] ${themedClass(isLight, 'text-slate-500', 'text-slate-500')}`}>{t('fixedHdRender')}</p>
                     <label className={`flex items-center gap-2 text-sm cursor-pointer transition-colors ${themedClass(isLight, 'text-slate-700 hover:text-slate-900', 'text-slate-300 hover:text-white')}`}>
