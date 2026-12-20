@@ -295,8 +295,6 @@ For technical documentation, see:
 
 **Map Layers:**
 
-- Basemap: [OpenStreetMap](https://www.openstreetmap.org/) contributors via
-  [CARTO](https://carto.com/)
 - Country borders: [geo-countries](https://github.com/datasets/geo-countries)
   (datasets/geo-countries)
 - France departments:
@@ -323,5 +321,3 @@ This project is provided for **educational and informational purposes**.
 - **Application Code**: Licensed under [Apache-2.0](LICENSE)
 - **EUMETSAT Data**: Satellite imagery usage is subject to
   [EUMETSAT terms of use](https://www.eumetsat.int/about-us/terms-use)
-- **OpenStreetMap Data**: Licensed under
-  [ODbL 1.0](https://opendatacommons.org/licenses/odbl/)

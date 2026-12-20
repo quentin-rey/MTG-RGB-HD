@@ -93,7 +93,7 @@ type TimeDockProps = {
 
 /** Compact "2 h 30" / "40 min" gap between the viewed time and the latest available one. Both are
  *  `YYYY-MM-DDTHH:MM` UTC strings, hence the explicit 'Z'. */
-function formatTimeBehind(currentTime: string, latestAvailableTime: string): string | null {
+function formatTimeBehind(currentTime: string, latestAvailableTime: string, daysUnit: string): string | null {
   const current = new Date(`${currentTime}Z`).getTime();
   const latest = new Date(`${latestAvailableTime}Z`).getTime();
   if (Number.isNaN(current) || Number.isNaN(latest)) return null;
@@ -105,7 +105,7 @@ function formatTimeBehind(currentTime: string, latestAvailableTime: string): str
   const hours = Math.floor(minutesBehind / 60);
   const minutes = minutesBehind % 60;
   if (hours < 24) return minutes === 0 ? `${hours} h` : `${hours} h ${String(minutes).padStart(2, '0')}`;
-  return `${Math.floor(hours / 24)} j`;
+  return `${Math.floor(hours / 24)} ${daysUnit}`;
 }
 
 /**
@@ -343,7 +343,7 @@ export function TimeDock(props: TimeDockProps) {
   const [datePart, timePart] = currentTime.split('T');
   const [hourPart, minutePart] = timePart.split(':');
   const totalMinutes = Number(hourPart) * 60 + Number(minutePart);
-  const timeBehindLabel = formatTimeBehind(currentTime, latestAvailableTime);
+  const timeBehindLabel = formatTimeBehind(currentTime, latestAvailableTime, t('daysUnit'));
 
   /**
    * While the time slider is being dragged, the position is held here instead of being pushed
@@ -1498,7 +1498,7 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                       }`}
                     >
                       {IR_STYLES.map((style) => (
-                        <option key={style.id} value={style.id}>{style.label}</option>
+                        <option key={style.id} value={style.id}>{t(style.labelKey)}</option>
                       ))}
                     </select>
                   </div>
@@ -1820,7 +1820,7 @@ export function InfoModal(props: InfoModalProps) {
           </div>
 
           <div className="mt-3 text-center text-xs text-slate-500 font-mono">
-            Version 1.5.0
+            Version {__APP_VERSION__}
           </div>
         </div>
       </div>
