@@ -151,7 +151,8 @@ npm run clean
 npm run data:cities
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+Open [http://localhost:3000/MTG-RGB-HD/](http://localhost:3000/MTG-RGB-HD/) in
+your browser. Set `PORT` to use another port.
 
 The dev server only listens on this machine. To reach it from another device on
 your network, such as a phone, start it with `HOST=0.0.0.0 npm run dev`.

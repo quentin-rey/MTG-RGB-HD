@@ -60,11 +60,11 @@ jobs:
       # publishes, and the server has no business being downloadable from the site.
       - name: Smoke test the built server
         run: |
-          NODE_ENV=production node build/server.cjs &
+          npm run start &
           SERVER_PID=$!
           ANSWERED=0
           for i in $(seq 1 20); do
-            if curl -fsS http://localhost:3000/ -o /tmp/smoke.html; then
+            if curl -fsSL http://localhost:3000/ -o /tmp/smoke.html; then
               echo "Server answered after ${i}s"
               ANSWERED=1
               break
@@ -75,7 +75,6 @@ jobs:
             fi
             sleep 1
           done
-          kill "$SERVER_PID" 2>/dev/null || true
           if [ "$ANSWERED" -ne 1 ]; then
             echo "::error::Server never answered on port 3000 within 20s"
             exit 1
@@ -85,3 +84,12 @@ jobs:
             cat /tmp/smoke.html || true
             exit 1
           fi
+          # The page alone proves little: it used to come back fine while every script it asked for
+          # was answered with HTML, which is a blank app.
+          SCRIPT=$(grep -o '/[^"]*/assets/index-[^"]*\.js' /tmp/smoke.html | head -1)
+          TYPE=$(curl -fsS -o /dev/null -w '%{content_type}' "http://localhost:3000$SCRIPT")
+          kill "$SERVER_PID" 2>/dev/null || true
+          case "$TYPE" in
+            *javascript*) echo "$SCRIPT is served as $TYPE" ;;
+            *) echo "::error::$SCRIPT is served as '$TYPE', not JavaScript"; exit 1 ;;
+          esac
