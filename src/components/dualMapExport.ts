@@ -1,6 +1,7 @@
 import L from 'leaflet';
 import { applyPalette, GIFEncoder, nearestColorIndex, quantize } from 'gifenc';
 
+import { drawFiltered } from './canvasFilter';
 import {
   computeCloudOnlyIrRgba,
   computeFireHotspotRgba,
@@ -219,9 +220,7 @@ function applyHdEnhancement(sourceCanvas: HTMLCanvasElement, options: {
     denoiseCanvas.height = height;
     const denoiseCtx = denoiseCanvas.getContext('2d');
     if (denoiseCtx) {
-      denoiseCtx.filter = `blur(${(0.4 + safeNoiseReduction * 1.2).toFixed(2)}px)`;
-      denoiseCtx.drawImage(sourceCanvas, 0, 0, width, height);
-      denoiseCtx.filter = 'none';
+      drawFiltered(denoiseCtx, sourceCanvas, `blur(${(0.4 + safeNoiseReduction * 1.2).toFixed(2)}px)`);
       inputCtx.globalAlpha = Math.min(0.5, safeNoiseReduction * 0.45);
       inputCtx.drawImage(denoiseCanvas, 0, 0, width, height);
       inputCtx.globalAlpha = 1;
@@ -236,9 +235,7 @@ function applyHdEnhancement(sourceCanvas: HTMLCanvasElement, options: {
     return sourceCanvas;
   }
 
-  blurCtx.filter = `blur(${(safeRadius * (0.85 + safeStrength * 0.55)).toFixed(2)}px)`;
-  blurCtx.drawImage(inputCanvas, 0, 0, width, height);
-  blurCtx.filter = 'none';
+  drawFiltered(blurCtx, inputCanvas, `blur(${(safeRadius * (0.85 + safeStrength * 0.55)).toFixed(2)}px)`);
 
   const sourceData = inputCtx.getImageData(0, 0, width, height);
   const blurData = blurCtx.getImageData(0, 0, width, height);
@@ -307,9 +304,11 @@ function applyHdEnhancement(sourceCanvas: HTMLCanvasElement, options: {
   }
   const saturation = 100 + safeSaturationAdjust * safeStrength * profile.saturation;
   const postContrast = 100 + contrastAmount * 16 + amount * 6;
-  gradeCtx.filter = `saturate(${Math.max(70, Math.min(150, saturation)).toFixed(0)}%) contrast(${Math.max(90, Math.min(150, postContrast)).toFixed(0)}%)`;
-  gradeCtx.drawImage(outCanvas, 0, 0, width, height);
-  gradeCtx.filter = 'none';
+  drawFiltered(
+    gradeCtx,
+    outCanvas,
+    `saturate(${Math.max(70, Math.min(150, saturation)).toFixed(0)}%) contrast(${Math.max(90, Math.min(150, postContrast)).toFixed(0)}%)`,
+  );
 
   return gradeCanvas;
 }
@@ -419,9 +418,7 @@ function drawGlassPanel(
   drawRoundedRectPath(context, left, top, width, height, radius);
   context.clip();
 
-  context.filter = 'blur(7px) saturate(105%)';
-  context.drawImage(sourceCanvas, left, top, width, height, left, top, width, height);
-  context.filter = 'none';
+  drawFiltered(context, sourceCanvas, 'blur(7px) saturate(105%)', { left, top, width, height });
 
   const tintGradient = context.createLinearGradient(0, top, 0, top + height);
   tintGradient.addColorStop(0, 'rgba(20, 30, 42, 0.42)');
@@ -767,11 +764,9 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
   visTempCanvas.width = width;
   visTempCanvas.height = height;
   const visTempCtx = visTempCanvas.getContext('2d')!;
-  visTempCtx.filter = `brightness(${visBrightness}) contrast(${visContrast})`;
   if (imgVis) {
-    visTempCtx.drawImage(imgVis, 0, 0);
+    drawFiltered(visTempCtx, imgVis, `brightness(${visBrightness}) contrast(${visContrast})`);
   }
-  visTempCtx.filter = 'none';
 
   const visRawCanvas = document.createElement('canvas');
   visRawCanvas.width = width;
@@ -785,11 +780,9 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
   rgbTempCanvas.width = width;
   rgbTempCanvas.height = height;
   const rgbTempCtx = rgbTempCanvas.getContext('2d')!;
-  rgbTempCtx.filter = `saturate(${Math.round(rgbSaturation * 100)}%)`;
   if (imgRgb) {
-    rgbTempCtx.drawImage(imgRgb, 0, 0);
+    drawFiltered(rgbTempCtx, imgRgb, `saturate(${Math.round(rgbSaturation * 100)}%)`);
   }
-  rgbTempCtx.filter = 'none';
 
   const rgbRawCanvas = document.createElement('canvas');
   rgbRawCanvas.width = width;
@@ -866,17 +859,21 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     outputCanvas.height = height;
     const outputCtx = outputCanvas.getContext('2d')!;
 
-    outputCtx.filter = `saturate(${Math.round(rgbSaturation * RGB_VIS_FUSION.rgbSaturationBoost * 100)}%) brightness(${Math.round(rgbVisOnlyNightBrightness * RGB_VIS_FUSION.rgbBrightnessBoost * 100)}%)`;
-    outputCtx.drawImage(rgbRawCanvas, 0, 0);
-    outputCtx.filter = 'none';
+    drawFiltered(
+      outputCtx,
+      rgbRawCanvas,
+      `saturate(${Math.round(rgbSaturation * RGB_VIS_FUSION.rgbSaturationBoost * 100)}%) brightness(${Math.round(rgbVisOnlyNightBrightness * RGB_VIS_FUSION.rgbBrightnessBoost * 100)}%)`,
+    );
     if (imgVis) {
-      outputCtx.filter = `brightness(${Math.min(2, visBrightness * RGB_VIS_FUSION.visBrightnessBoost)}) contrast(${Math.min(2.4, visContrast * RGB_VIS_FUSION.visContrastBoost)})`;
       outputCtx.globalCompositeOperation = 'luminosity';
       outputCtx.globalAlpha = exportRgbVisOnlyVisOpacity;
-      outputCtx.drawImage(visRawCanvas, 0, 0);
+      drawFiltered(
+        outputCtx,
+        visRawCanvas,
+        `brightness(${Math.min(2, visBrightness * RGB_VIS_FUSION.visBrightnessBoost)}) contrast(${Math.min(2.4, visContrast * RGB_VIS_FUSION.visContrastBoost)})`,
+      );
       outputCtx.globalCompositeOperation = 'source-over';
       outputCtx.globalAlpha = 1;
-      outputCtx.filter = 'none';
     }
 
     return hdEnhanceEnabled
@@ -907,10 +904,8 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     // The live view's dusk underlay (`.ir-fallback-base-layer-tiles`): grayscale IR faded in under
     // the composite so its `color` blend has a backdrop to take luminosity from as VIS dims.
     if (cloudOnlyIrNightFloor > 0.01) {
-      outputCtx.filter = 'grayscale(1) contrast(1.05)';
       outputCtx.globalAlpha = cloudOnlyIrNightFloor;
-      outputCtx.drawImage(irTempCanvas, 0, 0);
-      outputCtx.filter = 'none';
+      drawFiltered(outputCtx, irTempCanvas, 'grayscale(1) contrast(1.05)');
       outputCtx.globalAlpha = 1;
     }
     const cloudOnlyIrCanvas = createCloudOnlyIrCanvas(
@@ -966,13 +961,11 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     const outputCtx = outputCanvas.getContext('2d')!;
     outputCtx.drawImage(irTempCanvas, 0, 0);
     if (blend.isVisOverlayEnabled && imgVis) {
-      outputCtx.filter = `brightness(${visBrightness}) contrast(${visContrast}) saturate(1.05)`;
       outputCtx.globalCompositeOperation = 'screen';
       outputCtx.globalAlpha = blend.currentVisOverlayOpacity;
-      outputCtx.drawImage(visRawCanvas, 0, 0);
+      drawFiltered(outputCtx, visRawCanvas, `brightness(${visBrightness}) contrast(${visContrast}) saturate(1.05)`);
       outputCtx.globalCompositeOperation = 'source-over';
       outputCtx.globalAlpha = 1;
-      outputCtx.filter = 'none';
     }
     return outputCanvas;
   };

@@ -10,11 +10,17 @@ const PORT = Number(process.env.PORT) || 3000;
 // project root (checked: `/CLAUDE.md`, `/server.ts`). Vite restricts cross-origin reads of its dev
 // server on purpose; the `cors()` middleware undid that, and the app never needed it: pages and
 // assets are same-origin, and the imagery's CORS headers are EUMETSAT's, not ours.
-// `HOST=0.0.0.0 npm run dev` still opens it up, e.g. to test from a phone.
+// `HOST=0.0.0.0 npm run dev` still opens it up, e.g. to test from a phone. Every device on the
+// network can then read the project's files, except those `server.fs.deny` lists in vite.config.ts.
 const HOST = process.env.HOST ?? '127.0.0.1';
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    next();
+  });
 
   // `npm run build` replaces NODE_ENV by "production" in the bundle, so the built server always
   // serves dist/ and never loads Vite, which is a development dependency.
