@@ -7,6 +7,12 @@ import {
   computeLayerBlendState,
   computeLayerFilterValues,
   DEFAULT_ACTIVE_LAYERS,
+  getAvailableExportKindsFromLayers,
+  getRenderedLayers,
+  getRenderedWmsLayers,
+  LAYER_GEOCOLOUR,
+  NO_LAYERS,
+  sanitizeBaseProduct,
   getDefaultExportKinds,
   isHdEnhancementActive,
   NO_HD_PREVIEW,
@@ -246,5 +252,47 @@ describe('getDefaultExportKinds', () => {
     for (const [active, expected] of cases) {
       expect(getDefaultExportKinds(active, true), JSON.stringify(active)).toEqual(expected);
     }
+  });
+});
+
+describe('base products', () => {
+  it('reads anything unknown as the composite', () => {
+    expect(sanitizeBaseProduct('geocolour')).toBe('geocolour');
+    expect(sanitizeBaseProduct('composite')).toBe('composite');
+    for (const value of [undefined, null, '', 'fog', 42, {}, ['geocolour']]) {
+      expect(sanitizeBaseProduct(value), JSON.stringify(value)).toBe('composite');
+    }
+  });
+
+  it('draws no RGB, VIS or IR under a standalone product', () => {
+    const layers: ActiveLayers = { rgb: true, vis: true, ir: true };
+    expect(getRenderedLayers(layers, 'composite')).toBe(layers);
+    expect(getRenderedLayers(layers, 'geocolour')).toEqual(NO_LAYERS);
+  });
+
+  it('shows GeoColour alone, day and night, whatever layers were selected', () => {
+    for (const solarElevation of [40, 0, -30]) {
+      const state = computeLayerBlendState({
+        activeLayers: { rgb: true, vis: true, ir: true },
+        rgbHdOpacity: 0.5,
+        sandwichOpacity: 0.4,
+        autoReduceVisAtNight: true,
+        solarElevation,
+        baseProduct: 'geocolour',
+      });
+      expect(state.baseLayer, String(solarElevation)).toBe('geocolour');
+      expect(state.shouldPreferIrBaseAtNight).toBe(false);
+      expect(state.isVisOverlayEnabled).toBe(false);
+      expect(state.isIrOverlayEnabled).toBe(false);
+      expect(state.isCloudOnlyIrMode).toBe(false);
+      expect(state.isRgbVisOnlyMode).toBe(false);
+      expect(getRenderedWmsLayers({ activeLayers: NO_LAYERS, blendState: state, fireHotspotEnabled: false })).toEqual([LAYER_GEOCOLOUR]);
+    }
+  });
+
+  it('exports GeoColour as its own kind, and only that', () => {
+    expect(getAvailableExportKindsFromLayers({ rgb: true, vis: true, ir: false }, 'geocolour')).toEqual(['geocolour']);
+    expect(getDefaultExportKinds(NO_LAYERS, true, 'geocolour')).toEqual(['geocolour']);
+    expect(getAvailableExportKindsFromLayers({ rgb: true, vis: true, ir: false })).toEqual(['vis', 'rgb', 'hd']);
   });
 });

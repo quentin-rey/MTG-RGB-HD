@@ -69,6 +69,13 @@
   window readable. Its `data-testid="app-error"` is what
   `scripts/export-composite.ts` watches for: keep it.
 
+- **The GEO button** (`Map2ControlBar`) is exclusive: it shows GeoColour
+  alone and turns RGB, VIS and IR off on screen. A layer button leaves it
+  for the composite with that one layer on, since all three looked off.
+  `AdjustmentsPanel` gets the rendered layers (`NO_LAYERS` under GeoColour),
+  so only the map options remain: nothing for RGB, VIS, IR or HD acts on a
+  published product.
+
 ## Mobile layout gotchas
 
 The header (`DualMapViewer.tsx`) wraps onto multiple rows below `sm:` — it

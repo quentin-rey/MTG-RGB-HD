@@ -1,5 +1,6 @@
 import {
   type ActiveLayers,
+  type BaseProduct,
   type HdEnhancementPreset,
   type MapOptions,
   type MapViewState,
@@ -20,6 +21,8 @@ export type AnimationPreset = '3h' | '6h' | '12h' | 'custom';
  */
 export type ShareSnapshot = {
   activeLayers: ActiveLayers;
+  /** Absent from links made before products existed: read as the composite. */
+  baseProduct?: BaseProduct;
   autoReduceVisAtNight: boolean;
   currentTime: string;
   fireHotspotEnabled: boolean;

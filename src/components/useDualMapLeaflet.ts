@@ -3,6 +3,8 @@ import L from 'leaflet';
 
 import {
   type ActiveLayers,
+  type BaseProduct,
+  type LayerBlendState,
   CITIES_DATA_URL,
   computeCloudOnlyIrRgba,
   computeFireHotspotRgba,
@@ -14,6 +16,7 @@ import {
   FRANCE_DEPARTMENTS_GEOJSON_URL,
   getSolarElevation,
   LAYER_FIRETEMP,
+  LAYER_GEOCOLOUR,
   LAYER_IR,
   LAYER_RGB,
   LAYER_VIS,
@@ -94,7 +97,9 @@ type RetriableTile = HTMLImageElement & { __tileRetryCount?: number };
 
 type UseDualMapLeafletArgs = {
   currentTime: string;
+  /** The layers drawn: `NO_LAYERS` under any product but the composite (getRenderedLayers). */
   activeLayers: ActiveLayers;
+  baseProduct: BaseProduct;
   fireHotspotEnabled: boolean;
   fireHotspotMinBrightness: number;
   fireHotspotMinRedBlueDiff: number;
@@ -112,6 +117,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
   const {
     currentTime,
     activeLayers,
+    baseProduct,
     fireHotspotEnabled,
     fireHotspotMinBrightness,
     fireHotspotMinRedBlueDiff,
@@ -264,6 +270,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     sandwichOpacity,
     autoReduceVisAtNight,
     solarElevation,
+    baseProduct,
   });
   const isNightIrFallbackActive = shouldPreferIrBaseAtNight;
   const borderStrokeOpacity = Math.max(0, Math.min(1, mapOptions.bordersOpacity));
@@ -346,7 +353,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
   };
 
   const createSecondaryBaseLayer = (
-    base: 'rgb' | 'ir' | 'vis',
+    base: LayerBlendState['baseLayer'],
     isoTime: string,
     nextIrStyle: IrStyle,
   ) => {
@@ -356,13 +363,16 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     // out the highlights doing it: 23% of the scene clipped to pure white against 0.7% for the
     // very same imagery in RGB+VIS+IR or standalone IR, which destroys exactly the cold-cloud-top
     // detail IR is read for (issue #71).
+    // A standalone product gets no filter class: it is shown as published.
     const className = base === 'rgb'
       ? 'rgb-layer-tiles'
       : base === 'ir'
         ? 'ir-base-layer-tiles'
-        : 'vis-layer-tiles';
+        : base === 'geocolour'
+          ? 'geocolour-layer-tiles'
+          : 'vis-layer-tiles';
     return L.tileLayer.wms(WMS_URL_DIRECT, {
-      layers: base === 'rgb' ? LAYER_RGB : base === 'ir' ? LAYER_IR : LAYER_VIS,
+      layers: base === 'rgb' ? LAYER_RGB : base === 'ir' ? LAYER_IR : base === 'geocolour' ? LAYER_GEOCOLOUR : LAYER_VIS,
       styles: base === 'ir' ? nextIrStyle : '',
       format: 'image/png',
       transparent: true,

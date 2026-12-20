@@ -4,6 +4,7 @@ import { ArrowLeftRight, Bug, CircleHelp, Clock, Download, Film, History, Info, 
 
 import {
   type ActiveLayers,
+  type BaseProduct,
   ARCHIVE_START_DATE,
   getExportFileBaseName,
   getExportLabel,
@@ -1911,6 +1912,7 @@ function ExportKindGrid(props: ExportKindGridProps) {
           hd: hdEnhanceEnabled ? t('exportLabelHd') : t('exportLabelRgbVis'),
           hybrid: t('exportLabelHybrid'),
           sandwich: t('exportLabelSandwich'),
+          geocolour: t('exportLabelGeocolour'),
         });
         const previewUrl = previewImages[kind];
         return (
@@ -2481,14 +2483,16 @@ export function ImageryUnavailableBanner(props: ImageryUnavailableBannerProps) {
 }
 
 type Map2TitleBadgeProps = {
+  /** The layers drawn: none under a standalone product. */
   activeLayers: ActiveLayers;
+  baseProduct: BaseProduct;
   isNightIrFallbackActive: boolean;
   t: Translator;
   theme: UiTheme;
 };
 
 export function Map2TitleBadge(props: Map2TitleBadgeProps) {
-  const { activeLayers, isNightIrFallbackActive, t, theme } = props;
+  const { activeLayers, baseProduct, isNightIrFallbackActive, t, theme } = props;
   const isLight = theme === 'light';
 
   return (
@@ -2496,13 +2500,15 @@ export function Map2TitleBadge(props: Map2TitleBadgeProps) {
       <div className={`backdrop-blur-md px-3 py-1.5 rounded text-xs font-mono font-medium border shadow-xl ${
         themedClass(isLight, 'bg-white/95 border-slate-300 text-slate-900', 'bg-black/60 border-white/10 text-white')
       }`}>
-        {getSinglePanelTitle(activeLayers, {
-          layerPrefix: t('panelLayerPrefix'),
-          none: t('panelNone'),
-          rgb: t('layerRgb'),
-          vis: t('layerVis'),
-          ir: t('layerIr'),
-        })}
+        {baseProduct === 'geocolour'
+          ? `${t('panelLayerPrefix')} ${t('layerGeocolour')}`
+          : getSinglePanelTitle(activeLayers, {
+            layerPrefix: t('panelLayerPrefix'),
+            none: t('panelNone'),
+            rgb: t('layerRgb'),
+            vis: t('layerVis'),
+            ir: t('layerIr'),
+          })}
       </div>
       {isNightIrFallbackActive && (
         <div className={`mt-1.5 inline-flex items-center backdrop-blur-md px-2 py-1 rounded text-[10px] font-medium border shadow-xl ${
@@ -2544,7 +2550,12 @@ export function ZoomControl(props: ZoomControlProps) {
 }
 
 type Map2ControlBarProps = {
+  /** The RGB/VIS/IR selection, kept while another product is shown. */
   activeLayers: ActiveLayers;
+  baseProduct: BaseProduct;
+  /** What is drawn (`NO_LAYERS` under a standalone product): the adjustments follow it. */
+  renderedLayers: ActiveLayers;
+  onBaseProductChange: (product: BaseProduct) => void;
   /** True while an animation covers the map: the bar is unreachable rather than merely unseen. */
   isLocked: boolean;
   adjustmentsRef: React.RefObject<HTMLDivElement | null>;
@@ -2610,6 +2621,9 @@ type Map2ControlBarProps = {
 export function Map2ControlBar(props: Map2ControlBarProps) {
   const {
     activeLayers,
+    baseProduct,
+    renderedLayers,
+    onBaseProductChange,
     isLocked,
     adjustmentsRef,
     autoReduceVisAtNight,
@@ -2672,11 +2686,20 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
   } = props;
   const isLight = theme === 'light';
 
+  const isComposite = baseProduct === 'composite';
   const toggleLayer = (key: keyof ActiveLayers) => {
+    // From another product, a layer button goes back to the composite with that layer alone: the
+    // buttons all looked off, so what was clicked is what comes on.
+    if (!isComposite) {
+      onActiveLayersChange({ rgb: false, vis: false, ir: false, [key]: true });
+      onBaseProductChange('composite');
+      return;
+    }
     const next = { ...activeLayers, [key]: !activeLayers[key] };
     if (!next.rgb && !next.vis && !next.ir) return;
     onActiveLayersChange(next);
   };
+  const isLayerOn = (key: keyof ActiveLayers) => isComposite && activeLayers[key];
 
   return (
     /*
@@ -2698,9 +2721,9 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
       }`}>
         <button
           onClick={() => toggleLayer('rgb')}
-          aria-pressed={activeLayers.rgb}
+          aria-pressed={isLayerOn('rgb')}
           className={`px-2.5 py-1.5 rounded text-[11px] sm:text-xs font-medium transition-colors ${
-            activeLayers.rgb
+            isLayerOn('rgb')
               ? 'bg-blue-500 text-white'
               : isLight
                 ? 'text-slate-700 hover:bg-slate-200'
@@ -2712,9 +2735,9 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
         </button>
         <button
           onClick={() => toggleLayer('vis')}
-          aria-pressed={activeLayers.vis}
+          aria-pressed={isLayerOn('vis')}
           className={`px-2.5 py-1.5 rounded text-[11px] sm:text-xs font-medium transition-colors ${
-            activeLayers.vis
+            isLayerOn('vis')
               ? 'bg-blue-500 text-white'
               : isLight
                 ? 'text-slate-700 hover:bg-slate-200'
@@ -2726,9 +2749,9 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
         </button>
         <button
           onClick={() => toggleLayer('ir')}
-          aria-pressed={activeLayers.ir}
+          aria-pressed={isLayerOn('ir')}
           className={`px-2.5 py-1.5 rounded text-[11px] sm:text-xs font-medium transition-colors ${
-            activeLayers.ir
+            isLayerOn('ir')
               ? 'bg-blue-500 text-white'
               : isLight
                 ? 'text-slate-700 hover:bg-slate-200'
@@ -2738,10 +2761,26 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
         >
           IR
         </button>
+        {/* Exclusive: a product shown alone. Clicking it again does nothing; a layer button
+            leaves it. */}
+        <button
+          onClick={() => onBaseProductChange('geocolour')}
+          aria-pressed={baseProduct === 'geocolour'}
+          className={`px-2.5 py-1.5 rounded text-[11px] sm:text-xs font-medium transition-colors ${
+            baseProduct === 'geocolour'
+              ? 'bg-blue-500 text-white'
+              : isLight
+                ? 'text-slate-700 hover:bg-slate-200'
+                : 'text-slate-200 hover:bg-white/10'
+          }`}
+          title={t('toggleGeocolour')}
+        >
+          GEO
+        </button>
       </div>
 
       <AdjustmentsPanel
-        activeLayers={activeLayers}
+        activeLayers={renderedLayers}
         adjustmentsRef={adjustmentsRef}
         autoReduceVisAtNight={autoReduceVisAtNight}
         effectiveHybridVisOpacity={effectiveHybridVisOpacity}

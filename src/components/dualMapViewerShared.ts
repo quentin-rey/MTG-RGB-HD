@@ -3,6 +3,8 @@ export const LAYER_VIS = 'mtg_fd:vis06_hrfi';
 export const LAYER_RGB = 'mtg_fd:rgb_truecolour';
 export const LAYER_IR = 'mtg_fd:ir105_hrfi';
 export const LAYER_FIRETEMP = 'mtg_fd:rgb_firetemperature';
+/** Colour by day, clouds and city lights by night: one product, no blending. */
+export const LAYER_GEOCOLOUR = 'mtg_fd:rgb_geocolour';
 export const IR_STYLES = [
   { id: 'mtg_fd:mtg_fd_ir105_hrfi_style_02', labelKey: 'irStyleRainbow' },
   { id: 'mtg_fd:mtg_fd_ir105_hrfi_style_01', labelKey: 'irStyleMagma' },
@@ -25,6 +27,7 @@ export const COUNTRY_BORDERS_GEOJSON_URL = 'https://raw.githubusercontent.com/da
 export const FRANCE_DEPARTMENTS_GEOJSON_URL = 'https://raw.githubusercontent.com/gregoiredavid/france-geojson/5d34ee6d0140c29f785fdb047d9329f1aab58833/departements.geojson';
 export const STORAGE_KEYS = {
   activeLayers: 'mtg_active_layers',
+  baseProduct: 'mtg_base_product',
   autoReduceVisAtNight: 'mtg_auto_reduce_vis_night',
   autoUpdate: 'mtg_auto_update',
   currentTime: 'mtg_current_time',
@@ -71,7 +74,7 @@ export type City = {
 
 export type IrStyle = (typeof IR_STYLES)[number]['id'];
 export type HdEnhancementPreset = 'natural' | 'balanced' | 'punchy' | 'analyze' | 'custom';
-export type ExportKind = 'vis' | 'rgb' | 'ir' | 'hd' | 'sandwich' | 'hybrid';
+export type ExportKind = 'vis' | 'rgb' | 'ir' | 'hd' | 'sandwich' | 'hybrid' | 'geocolour';
 export type MapOptions = {
   bordersOpacity: number;
   /** Multiplier on the per-zoom city visibility thresholds in `getVisibleCities`
@@ -102,6 +105,32 @@ export const DEFAULT_ACTIVE_LAYERS: ActiveLayers = {
   vis: true,
   ir: false,
 };
+
+/**
+ * What the map is built from. `composite` is the RGB/VIS/IR layers and their 7 combinations;
+ * every other product is a single image shown on its own, without blending or night fallback.
+ * The RGB/VIS/IR selection is kept while another product is shown, but nothing reads it then:
+ * renderers get `NO_LAYERS` (see `getRenderedLayers`).
+ */
+export type BaseProduct = 'composite' | 'geocolour';
+export const BASE_PRODUCTS: readonly BaseProduct[] = ['composite', 'geocolour'];
+export const DEFAULT_BASE_PRODUCT: BaseProduct = 'composite';
+
+/** From a share link or storage: anything unknown falls back to the composite. */
+export function sanitizeBaseProduct(input: unknown): BaseProduct {
+  return BASE_PRODUCTS.find((product) => product === input) ?? DEFAULT_BASE_PRODUCT;
+}
+
+/** No RGB, VIS or IR: what the renderers see while a product other than the composite is shown. */
+export const NO_LAYERS: ActiveLayers = { rgb: false, vis: false, ir: false };
+
+/**
+ * The layers the renderers draw. Under any product but the composite, none: every rule keyed on
+ * a layer (blend, HD enhancement, which controls show) then stands aside by itself.
+ */
+export function getRenderedLayers(activeLayers: ActiveLayers, baseProduct: BaseProduct): ActiveLayers {
+  return baseProduct === 'composite' ? activeLayers : NO_LAYERS;
+}
 
 /** Takes `unknown` because its inputs are: a share link or a storage entry holding `null` used to
  * throw here, on every reload. */
@@ -161,7 +190,8 @@ export function getSinglePanelTitle(layers: ActiveLayers, localized: {
   return `${localized.layerPrefix} ${activeLabels.join(' + ')}`;
 }
 
-export function getAvailableExportKindsFromLayers(layers: ActiveLayers): ExportKind[] {
+export function getAvailableExportKindsFromLayers(layers: ActiveLayers, baseProduct: BaseProduct = 'composite'): ExportKind[] {
+  if (baseProduct === 'geocolour') return ['geocolour'];
   const kinds: ExportKind[] = [];
   if (layers.vis) kinds.push('vis');
   if (layers.rgb) kinds.push('rgb');
@@ -178,14 +208,23 @@ export function getAvailableExportKindsFromLayers(layers: ActiveLayers): ExportK
  * picture several times over: tick only the one the map is showing, the composite of the active
  * layers. RGB+IR has no composite kind, and its IR file is the real IR rather than a stand-in.
  */
-export function getDefaultExportKinds(layers: ActiveLayers, isNightIrFallbackActive: boolean): ExportKind[] {
-  const kinds = getAvailableExportKindsFromLayers(layers);
+export function getDefaultExportKinds(
+  layers: ActiveLayers,
+  isNightIrFallbackActive: boolean,
+  baseProduct: BaseProduct = 'composite',
+): ExportKind[] {
+  const kinds = getAvailableExportKindsFromLayers(layers, baseProduct);
   if (!isNightIrFallbackActive || kinds.length <= 1) return kinds;
   const composite = kinds.find((kind) => {
     const kindLayers = getExportKindLayers(kind);
     return kindLayers.rgb === layers.rgb && kindLayers.vis === layers.vis && kindLayers.ir === layers.ir;
   });
   return [composite ?? 'ir'];
+}
+
+/** The product an export kind is drawn from: the composite for every kind but a standalone product. */
+export function getExportKindProduct(kind: ExportKind): BaseProduct {
+  return kind === 'geocolour' ? 'geocolour' : 'composite';
 }
 
 /** The layer set an export kind is made of — the inverse of `getAvailableExportKindsFromLayers`. */
@@ -204,7 +243,9 @@ export function getExportLabel(kind: ExportKind, labels: {
   hd: string;
   hybrid: string;
   sandwich: string;
+  geocolour: string;
 }): string {
+  if (kind === 'geocolour') return labels.geocolour;
   if (kind === 'vis') return labels.vis;
   if (kind === 'rgb') return labels.rgb;
   if (kind === 'ir') return labels.ir;
@@ -221,6 +262,7 @@ export function getExportLabel(kind: ExportKind, labels: {
  * always say "HD" even when the enhancement toggle was off, which was misleading.
  */
 export function getExportBadge(kind: ExportKind, hdEnhanceEnabled: boolean): string {
+  if (kind === 'geocolour') return 'GEOCOLOUR';
   if (kind === 'vis') return 'VIS';
   if (kind === 'rgb') return 'RGB';
   if (kind === 'ir') return 'IR10.5';
@@ -230,6 +272,7 @@ export function getExportBadge(kind: ExportKind, hdEnhanceEnabled: boolean): str
 }
 
 export function getExportFileBaseName(kind: ExportKind, hdEnhanceEnabled: boolean): string {
+  if (kind === 'geocolour') return 'GEOCOLOUR';
   if (kind === 'vis') return 'VIS_0.6';
   if (kind === 'rgb') return 'RGB_TRUE_COLOR';
   if (kind === 'ir') return 'IR10.5';
@@ -378,6 +421,7 @@ export function getRenderedWmsLayers(params: {
   if (blendState.baseLayer === 'rgb') layers.add(LAYER_RGB);
   if (blendState.baseLayer === 'vis') layers.add(LAYER_VIS);
   if (blendState.baseLayer === 'ir') layers.add(LAYER_IR);
+  if (blendState.baseLayer === 'geocolour') layers.add(LAYER_GEOCOLOUR);
 
   if (blendState.isVisOverlayEnabled) layers.add(LAYER_VIS);
   if (blendState.isIrOverlayEnabled) layers.add(LAYER_IR);
@@ -651,7 +695,7 @@ export type LayerBlendState = {
   isRgbIrMode: boolean;
   isVisIrMode: boolean;
   shouldPreferIrBaseAtNight: boolean;
-  baseLayer: 'rgb' | 'ir' | 'vis';
+  baseLayer: 'rgb' | 'ir' | 'vis' | 'geocolour';
   isRgbBasedCloudOnlyMode: boolean;
   isCloudOnlyIrMode: boolean;
   effectiveCloudOnlyIrOpacity: number;
@@ -674,8 +718,12 @@ export function computeLayerBlendState(params: {
   sandwichOpacity: number;
   autoReduceVisAtNight: boolean;
   solarElevation: number;
+  /** A product other than the composite is drawn alone: no overlay, no blend, no night fallback. */
+  baseProduct?: BaseProduct;
 }): LayerBlendState {
-  const { activeLayers, rgbHdOpacity, sandwichOpacity, autoReduceVisAtNight, solarElevation } = params;
+  const { rgbHdOpacity, sandwichOpacity, autoReduceVisAtNight, solarElevation } = params;
+  const baseProduct = params.baseProduct ?? 'composite';
+  const activeLayers = getRenderedLayers(params.activeLayers, baseProduct);
 
   const visNightFactor = autoReduceVisAtNight && activeLayers.vis && activeLayers.ir
     ? getDaylightVisFactor(solarElevation)
@@ -713,7 +761,9 @@ export function computeLayerBlendState(params: {
   // the "Nuit : affiché en IR 10.5" badge says so plainly — but it has to be applied
   // consistently, and there was no principle under which RGB+VIS qualified and RGB alone did not.
   const shouldPreferIrBaseAtNight = (activeLayers.rgb || activeLayers.vis) && solarElevation < 1.5;
-  const baseLayer: 'rgb' | 'ir' | 'vis' = shouldPreferIrBaseAtNight
+  const baseLayer: LayerBlendState['baseLayer'] = baseProduct !== 'composite'
+    ? baseProduct
+    : shouldPreferIrBaseAtNight
     ? 'ir'
     : activeLayers.rgb
       ? 'rgb'

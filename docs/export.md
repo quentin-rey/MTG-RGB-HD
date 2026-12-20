@@ -109,6 +109,12 @@ to close the animation silently by changing the layer set). Starting an
 animation suspends auto-update and the falling edge of `isPlaybackBusy` gives
 it back, whatever ended the session.
 
+**A standalone product exports as its own kind.** Under GeoColour the only
+kind is `geocolour`: the published image drawn as is, day and night, with the
+fire layer and the overlays on top like any other kind
+(`getExportKindProduct`). The animation renders the same kind, with compact
+sources.
+
 **At night, the export window ticks only the composite on the map.** Every
 kind but IR is then rendered as the same IR stand-in (see below), so a pack of
 all of them repeated one picture. `getDefaultExportKinds` ticks every

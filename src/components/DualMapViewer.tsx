@@ -8,11 +8,13 @@ import {
   computeLayerBlendState,
   computeLayerFilterValues,
   DEFAULT_ACTIVE_LAYERS,
+  DEFAULT_BASE_PRODUCT,
   fetchVerifiedLatestAvailableTime,
   getAvailableExportKindsFromLayers,
   getDefaultExportKinds,
   getExportFileBaseName,
   getLatestAvailableTime,
+  getRenderedLayers,
   getRenderedWmsLayers,
   IR_STYLES,
   isHdEnhancementActive,
@@ -20,12 +22,14 @@ import {
   readStoredJson,
   safeSetLocalStorage,
   sanitizeActiveLayers,
+  sanitizeBaseProduct,
   sanitizeMapOptions,
   sanitizeUtcDateValue,
   sanitizeUtcMinuteValue,
   STORAGE_KEYS,
   themedClass,
   type ActiveLayers,
+  type BaseProduct,
   type ExportKind,
   type HdEnhancementPreset,
   type MapOptions,
@@ -406,7 +410,8 @@ function normalizeCustomDaySteps(startStep: number, endStep: number, dayMaxStep:
   return { start, end };
 }
 
-function getAnimationExportKind(layers: ActiveLayers): ExportKind {
+function getAnimationExportKind(layers: ActiveLayers, baseProduct: BaseProduct): ExportKind {
+  if (baseProduct === 'geocolour') return 'geocolour';
   if (layers.rgb && layers.vis && layers.ir) return 'hybrid';
   if (layers.rgb && layers.vis) return 'hd';
   if (layers.vis && layers.ir) return 'sandwich';
@@ -481,6 +486,7 @@ export default function DualMapViewer() {
     hd: false,
     sandwich: false,
     hybrid: false,
+    geocolour: false,
   });
   const [exportFormat, setExportFormat] = useState<StillImageFormat>('png');
   const [exportResolution, setExportResolution] = useState<1920 | 2560 | 4096>(4096);
@@ -499,6 +505,15 @@ export default function DualMapViewer() {
     const stored = readStoredJson<unknown>(STORAGE_KEYS.activeLayers, DEFAULT_ACTIVE_LAYERS);
     return sanitizeActiveLayers(stored);
   });
+  // The RGB/VIS/IR selection above is kept while another product is shown; `renderedLayers` is
+  // what the map, the export and the controls work from.
+  // A link made before products existed shows the composite, whatever this browser remembers.
+  const [baseProduct, setBaseProduct] = useState<BaseProduct>(() => (
+    sharedSnapshot
+      ? sanitizeBaseProduct(sharedSnapshot.baseProduct)
+      : sanitizeBaseProduct(readStoredJson<unknown>(STORAGE_KEYS.baseProduct, DEFAULT_BASE_PRODUCT))
+  ));
+  const renderedLayers = getRenderedLayers(activeLayers, baseProduct);
   const [fireHotspotEnabled, setFireHotspotEnabled] = useState<boolean>(() => {
     if (typeof sharedSnapshot?.fireHotspotEnabled === 'boolean') return sharedSnapshot.fireHotspotEnabled;
     return readStoredJson<boolean>(STORAGE_KEYS.fireHotspotEnabled, false);
@@ -710,6 +725,10 @@ export default function DualMapViewer() {
   useEffect(() => {
     safeSetLocalStorage(STORAGE_KEYS.activeLayers, JSON.stringify(activeLayers));
   }, [activeLayers]);
+
+  useEffect(() => {
+    safeSetLocalStorage(STORAGE_KEYS.baseProduct, JSON.stringify(baseProduct));
+  }, [baseProduct]);
 
   useEffect(() => {
     safeSetLocalStorage(STORAGE_KEYS.fireHotspotEnabled, JSON.stringify(fireHotspotEnabled));
@@ -943,7 +962,8 @@ export default function DualMapViewer() {
     solarElevation,
   } = useDualMapLeaflet({
     autoReduceVisAtNight,
-    activeLayers,
+    activeLayers: renderedLayers,
+    baseProduct,
     currentTime,
     fireHotspotEnabled,
     fireHotspotMinBrightness,
@@ -964,13 +984,14 @@ export default function DualMapViewer() {
   // Derived from `computeLayerBlendState`, the same function the renderers use to decide what to
   // draw, so the probe set cannot drift away from what is actually drawn.
   const renderedWmsLayers = getRenderedWmsLayers({
-    activeLayers,
+    activeLayers: renderedLayers,
     blendState: computeLayerBlendState({
-      activeLayers,
+      activeLayers: renderedLayers,
       rgbHdOpacity,
       sandwichOpacity,
       autoReduceVisAtNight,
       solarElevation,
+      baseProduct,
     }),
     fireHotspotEnabled,
   });
@@ -1045,7 +1066,7 @@ export default function DualMapViewer() {
   };
   // HD enhancement acts on RGB+VIS only, here as in the export; elsewhere its setting is kept but
   // has no effect (FCT-07 in the audit).
-  const isHdActive = isHdEnhancementActive(activeLayers, hdEnhanceEnabled);
+  const isHdActive = isHdEnhancementActive(renderedLayers, hdEnhanceEnabled);
   const {
     rgbSaturation: rgbLayerEffectiveSaturationWithHd,
     rgbBrightness: rgbLayerEffectiveBrightness,
@@ -1069,10 +1090,10 @@ export default function DualMapViewer() {
       })
       : NO_HD_PREVIEW,
   });
-  const availableExportKinds: ExportKind[] = getAvailableExportKindsFromLayers(activeLayers);
+  const availableExportKinds: ExportKind[] = getAvailableExportKindsFromLayers(renderedLayers, baseProduct);
   const selectedExportKinds = availableExportKinds.filter((kind) => selectedExports[kind]);
   // The one kind an animation is rendered as: the composite of whatever layers are on.
-  const animationKind = getAnimationExportKind(activeLayers);
+  const animationKind = getAnimationExportKind(renderedLayers, baseProduct);
 
   // True while an auto-update refresh is loading tiles nobody asked for. Used only to keep the
   // blocking "Chargement des tuiles" modal from popping up unattended every 10 minutes, which is
@@ -1351,7 +1372,7 @@ export default function DualMapViewer() {
       : 'no-map';
     return [
       animationKind, playbackQuality, view,
-      `${activeLayers.rgb}${activeLayers.vis}${activeLayers.ir}`,
+      `${baseProduct}:${renderedLayers.rgb}${renderedLayers.vis}${renderedLayers.ir}`,
       fireHotspotEnabled, fireHotspotMinBrightness, fireHotspotMinRedBlueDiff, fireHotspotOpacity,
       irStyle, visBrightness, visContrast,
       hdEnhanceEnabled, hdEnhanceHighlightProtection, hdEnhanceLocalContrast, hdEnhanceNoiseReduction,
@@ -1460,7 +1481,7 @@ export default function DualMapViewer() {
         signal: controller.signal,
         map: map2Instance.current,
         mapContainer: map2Ref.current,
-        activeLayers,
+        activeLayers: renderedLayers,
         fireHotspotEnabled,
         fireHotspotMinBrightness,
         fireHotspotMinRedBlueDiff,
@@ -1589,7 +1610,7 @@ export default function DualMapViewer() {
         maxDimension: playbackQuality,
         map: map2Instance.current,
         mapContainer: map2Ref.current,
-        activeLayers,
+        activeLayers: renderedLayers,
         fireHotspotEnabled,
         fireHotspotMinBrightness,
         fireHotspotMinRedBlueDiff,
@@ -1846,7 +1867,7 @@ export default function DualMapViewer() {
       map,
       mapContainer: map2Ref.current,
       currentTime,
-      activeLayers,
+      activeLayers: renderedLayers,
       fireHotspotEnabled,
       fireHotspotMinBrightness,
       fireHotspotMinRedBlueDiff,
@@ -1904,7 +1925,7 @@ export default function DualMapViewer() {
   };
 
   const openExportModal = () => {
-    const defaultKinds = getDefaultExportKinds(activeLayers, isNightIrFallbackActive);
+    const defaultKinds = getDefaultExportKinds(renderedLayers, isNightIrFallbackActive, baseProduct);
     const nextSelection: Record<ExportKind, boolean> = {
       vis: defaultKinds.includes('vis'),
       rgb: defaultKinds.includes('rgb'),
@@ -1912,6 +1933,7 @@ export default function DualMapViewer() {
       hd: defaultKinds.includes('hd'),
       sandwich: defaultKinds.includes('sandwich'),
       hybrid: defaultKinds.includes('hybrid'),
+      geocolour: defaultKinds.includes('geocolour'),
     };
     setSelectedExports(nextSelection);
     setIsExportModalOpen(true);
@@ -1971,6 +1993,7 @@ export default function DualMapViewer() {
 
     const snapshot: ShareSnapshot = {
       activeLayers,
+      baseProduct,
       autoReduceVisAtNight,
       currentTime,
       fireHotspotEnabled,
@@ -2327,11 +2350,13 @@ export default function DualMapViewer() {
         <div className="w-full h-full relative z-0">
           <div className="absolute top-4 left-4 right-4 z-[400] flex flex-col gap-2 pointer-events-none">
           <div className="flex flex-wrap items-start gap-2">
-          <Map2TitleBadge activeLayers={activeLayers} isNightIrFallbackActive={isNightIrFallbackActive} t={t} theme={resolvedTheme} />
+          <Map2TitleBadge activeLayers={renderedLayers} baseProduct={baseProduct} isNightIrFallbackActive={isNightIrFallbackActive} t={t} theme={resolvedTheme} />
 
           <Map2ControlBar
             isLocked={isMapLocked}
             activeLayers={activeLayers}
+            baseProduct={baseProduct}
+            renderedLayers={renderedLayers}
             adjustmentsRef={adjustmentsRef}
             autoReduceVisAtNight={autoReduceVisAtNight}
             effectiveHybridVisOpacity={effectiveHybridVisOpacity}
@@ -2356,6 +2381,7 @@ export default function DualMapViewer() {
             isFireHotspotOpen={isFireHotspotOpen}
             mapOptions={mapOptions}
             onActiveLayersChange={(next) => setActiveLayers(sanitizeActiveLayers(next))}
+            onBaseProductChange={setBaseProduct}
             onAutoReduceVisAtNightChange={setAutoReduceVisAtNight}
             onFireHotspotEnabledChange={setFireHotspotEnabled}
             onFireHotspotMinBrightnessChange={setFireHotspotMinBrightness}
