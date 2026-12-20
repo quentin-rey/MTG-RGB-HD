@@ -128,3 +128,12 @@ IR is a palette image and the fire layer is thresholded, so both stay PNG
 everywhere. Checked on a real RGB+VIS+IR export at 1920 px: 39 dB PSNR
 against the PNG sources, no pixel off by more than 24/255, and the same
 cloud mask. `e2e/formats.spec.ts` checks the format of each request.
+
+**Frames in flight.** `renderAnimationFrameBlobs` renders three frames at a
+time when a frame needs two layers, two when it needs more, so a frame never
+puts the page past the browser's eight requests per host. Measured against
+the real server (RGB+VIS, 1280 px): a 3 h animation went from 52-60 s to
+16-24 s, a 12 h one from 205 s to 85 s, with the rate limit's delays absorbed
+by the image retries. Frames finish out of order and are put back in time
+order, skipped slots included; `e2e/animation.spec.ts` checks it with one grey
+per time and random delays.
