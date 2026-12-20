@@ -37,6 +37,19 @@ The app is not split by "feature folders" — it's split by **concern**, with
     values blended over RGB, with their ceilings, for the map and the export.
     `isHdEnhancementActive()` says where HD enhancement applies (RGB+VIS only)
     and `computeHdPreviewBoost()` gives the map's CSS approximation of it.
+  - `BaseProduct` — what the map is built from: `composite` (the RGB/VIS/IR
+    buttons and their 7 combinations) or a product shown on its own, today
+    `geocolour`. The RGB/VIS/IR selection is kept while another product is
+    shown, but renderers get `getRenderedLayers()`, which is `NO_LAYERS`
+    then. Every rule keyed on a layer (blend, night fallback, HD enhancement,
+    which controls show) therefore stands aside by itself;
+    `computeLayerBlendState({ baseProduct })` only sets `baseLayer` to the
+    product. A new standalone product needs its WMS layer, a `baseLayer` value,
+    an export kind and a button, not a new boolean: four booleans would make
+    the 7 combinations 15. `sanitizeBaseProduct` reads links and storage;
+    anything unknown is the composite, and a link without the field (made
+    before products existed) shows the composite whatever the browser
+    remembers.
   - `themedClass(isLight, lightClasses, darkClasses)` — the light/dark class
     picker used everywhere instead of inline `isLight ? '...' : '...'`
     ternaries. Use it for any new two-way theme conditional; three-way

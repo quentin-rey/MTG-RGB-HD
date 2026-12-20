@@ -9,11 +9,13 @@ import {
   computeLayerFilterValues,
   getExportBadge,
   getExportKindLayers,
+  getExportKindProduct,
   getExportFileBaseName,
   getHdEnhancementProfile,
   getSolarElevation,
   isHdEnhancementActive,
   LAYER_FIRETEMP,
+  LAYER_GEOCOLOUR,
   LAYER_IR,
   LAYER_RGB,
   LAYER_VIS,
@@ -744,6 +746,7 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
         sandwichOpacity,
         autoReduceVisAtNight,
         solarElevation: exportSolarElevation,
+        baseProduct: getExportKindProduct(kind),
       });
       kindBlendByKind.set(kind, blend);
     }
@@ -773,11 +776,15 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     || dayKinds.has('hybrid')
     || hasNightFallbackKind;
 
-  const [imgVis, imgRgb, imgIr, imgFiretemp] = await Promise.all([
+  // A standalone product is drawn as published, day and night, like its tiles on the map.
+  const needsGeocolour = requestedKinds.includes('geocolour');
+
+  const [imgVis, imgRgb, imgIr, imgFiretemp, imgGeocolour] = await Promise.all([
     needsVis ? loadImage(buildWmsUrl(LAYER_VIS, '', bbox, width, height, isoTime, colourSourceFormat)) : Promise.resolve(undefined),
     needsRgb ? loadImage(buildWmsUrl(LAYER_RGB, '', bbox, width, height, isoTime, colourSourceFormat)) : Promise.resolve(undefined),
     needsIr ? loadImage(buildWmsUrl(LAYER_IR, irStyle, bbox, width, height, isoTime)) : Promise.resolve(undefined),
     fireHotspotEnabled ? loadImage(buildWmsUrl(LAYER_FIRETEMP, '', bbox, width, height, isoTime)) : Promise.resolve(undefined),
+    needsGeocolour ? loadImage(buildWmsUrl(LAYER_GEOCOLOUR, '', bbox, width, height, isoTime, colourSourceFormat)) : Promise.resolve(undefined),
   ]);
   onProgress?.(25);
 
@@ -1161,6 +1168,20 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
   }> = [];
 
   requestedKinds.forEach((kind) => {
+    if (kind === 'geocolour' && imgGeocolour) {
+      const geocolourCanvas = document.createElement('canvas');
+      geocolourCanvas.width = width;
+      geocolourCanvas.height = height;
+      geocolourCanvas.getContext('2d')!.drawImage(imgGeocolour, 0, 0);
+      exportDescriptors.push({
+        kind,
+        badge: getExportBadge(kind, isHdActive),
+        fileBaseName: getExportFileBaseName(kind, isHdActive),
+        sourceCanvas: geocolourCanvas,
+        isNightFallback: false,
+      });
+      return;
+    }
     if (isNightFallbackKind(kind)) {
       exportDescriptors.push({
         kind,
