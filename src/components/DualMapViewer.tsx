@@ -718,6 +718,8 @@ export default function DualMapViewer() {
 
   useEffect(() => {
     if (themeMode === 'dark' || themeMode === 'light') {
+      // Deliberate: an explicit theme mirrors into the resolved one, like the system listener below.
+      // oxlint-disable-next-line react/set-state-in-effect
       setResolvedTheme(themeMode);
       return;
     }
@@ -1140,6 +1142,8 @@ export default function DualMapViewer() {
     const requested = new Date(currentTime + 'Z');
     const latest = new Date(latestAvailableTime + 'Z');
     if (requested.getTime() > latest.getTime()) {
+      // Deliberate: clamps a time that the verified latest has moved behind.
+      // oxlint-disable-next-line react/set-state-in-effect
       setCurrentTime(latestAvailableTime);
     }
   }, [currentTime, latestAvailableTime]);
@@ -1690,6 +1694,8 @@ export default function DualMapViewer() {
 
   // Read by closePlayback, which runs outside this render and needs the frame actually on screen.
   const playbackIndexRef = useRef(playbackIndex);
+  // Latest-ref, see above.
+  // oxlint-disable-next-line react/refs
   playbackIndexRef.current = playbackIndex;
 
   // The frames were rendered for one framing of the map. Panning or zooming leaves them describing
@@ -1783,6 +1789,8 @@ export default function DualMapViewer() {
     if (playbackLayersKeyRef.current === renderedWmsLayersKey) return;
     playbackLayersKeyRef.current = renderedWmsLayersKey;
     releasePlaybackCache();
+    // Deliberate: a layer-set change tears the session down, which releases blobs and sets state.
+    // oxlint-disable-next-line react/set-state-in-effect
     if (hasPlaybackOverlay || isPreparingPlayback) closePlayback();
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [renderedWmsLayersKey]);
@@ -2537,6 +2545,8 @@ export default function DualMapViewer() {
         exportResolution={exportResolution}
         fireHotspotEnabled={fireHotspotEnabled}
         exportResolutionText={(() => {
+          // The label follows the map size as it is when the modal renders.
+          /* oxlint-disable react/refs */
           const container = map2Ref.current;
           if (!container) return `${exportResolution}x${exportResolution}`;
           const rect = container.getBoundingClientRect();
@@ -2546,6 +2556,7 @@ export default function DualMapViewer() {
           const width = Math.max(64, Math.round(rawWidth * scale));
           const height = Math.max(64, Math.round(rawHeight * scale));
           return `${width}x${height}`;
+          /* oxlint-enable react/refs */
         })()}
         hdEnhanceEnabled={hdEnhanceEnabled}
         isExporting={isExporting}
