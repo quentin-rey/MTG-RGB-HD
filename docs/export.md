@@ -109,6 +109,13 @@ to close the animation silently by changing the layer set). Starting an
 animation suspends auto-update and the falling edge of `isPlaybackBusy` gives
 it back, whatever ended the session.
 
+**At night, the export window ticks only the composite on the map.** Every
+kind but IR is then rendered as the same IR stand-in (see below), so a pack of
+all of them repeated one picture. `getDefaultExportKinds` ticks every
+available kind by day, and only the composite of the active layers at night
+(`ir` for RGB+IR, which has no composite kind). The user can still tick the
+others.
+
 **The export renderer must render every kind the way the live map renders
 that kind's layer set, night included.** At night the map shows raw,
 unfiltered IR with VIS `screen`-blended over it (#71), and the dusk ramps of

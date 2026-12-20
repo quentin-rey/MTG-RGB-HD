@@ -10,6 +10,7 @@ import {
   DEFAULT_ACTIVE_LAYERS,
   fetchVerifiedLatestAvailableTime,
   getAvailableExportKindsFromLayers,
+  getDefaultExportKinds,
   getExportFileBaseName,
   getLatestAvailableTime,
   getRenderedWmsLayers,
@@ -1895,13 +1896,14 @@ export default function DualMapViewer() {
   };
 
   const openExportModal = () => {
+    const defaultKinds = getDefaultExportKinds(activeLayers, isNightIrFallbackActive);
     const nextSelection: Record<ExportKind, boolean> = {
-      vis: availableExportKinds.includes('vis'),
-      rgb: availableExportKinds.includes('rgb'),
-      ir: availableExportKinds.includes('ir'),
-      hd: availableExportKinds.includes('hd'),
-      sandwich: availableExportKinds.includes('sandwich'),
-      hybrid: availableExportKinds.includes('hybrid'),
+      vis: defaultKinds.includes('vis'),
+      rgb: defaultKinds.includes('rgb'),
+      ir: defaultKinds.includes('ir'),
+      hd: defaultKinds.includes('hd'),
+      sandwich: defaultKinds.includes('sandwich'),
+      hybrid: defaultKinds.includes('hybrid'),
     };
     setSelectedExports(nextSelection);
     setIsExportModalOpen(true);
