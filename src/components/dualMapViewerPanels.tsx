@@ -8,7 +8,10 @@ import {
   ARCHIVE_START_DATE,
   getExportFileBaseName,
   getExportLabel,
+  getExportKindLayers,
+  getNightFallbackBase,
   getSinglePanelTitle,
+  type NightFallbackBase,
   IR_STYLES,
   themedClass,
   type ExportKind,
@@ -1959,8 +1962,8 @@ type ExportModalProps = {
   exportModalRef: React.RefObject<HTMLDivElement | null>;
   fireHotspotEnabled: boolean;
   hdEnhanceEnabled: boolean;
-  /** The sun is down over the map, so every RGB/VIS kind comes out as the IR night fallback. */
-  isNightIrFallbackActive: boolean;
+  /** The sun is down over the map, so every RGB/VIS kind comes out as its night stand-in. */
+  isNightFallbackActive: boolean;
   isOpen: boolean;
   isPreviewLoading: boolean;
   onClose: () => void;
@@ -1992,7 +1995,7 @@ export function ExportModal(props: ExportModalProps) {
     fireHotspotEnabled,
     hdEnhanceEnabled,
     isExporting,
-    isNightIrFallbackActive,
+    isNightFallbackActive,
     isOpen,
     isPreviewLoading,
     onClose,
@@ -2014,6 +2017,17 @@ export function ExportModal(props: ExportModalProps) {
   const safeZipSuffix = currentTime.replace('T', '_').replace(/:/g, '-');
   const isSingleFile = selectedExportKinds.length === 1;
   const canConfirm = selectedExportKinds.length > 0;
+  // Which stand-ins the ticked files will carry tonight: GeoColour, raw IR, or both in a pack.
+  const nightFallbacks = new Set(isNightFallbackActive
+    ? selectedExportKinds.map((kind) => getNightFallbackBase(getExportKindLayers(kind))).filter((base) => base !== null)
+    : []);
+  const nightHintKey = nightFallbacks.size === 0
+    ? null
+    : nightFallbacks.size > 1
+      ? 'downloadNightFallbackHintMixed'
+      : nightFallbacks.has('geocolour')
+        ? 'downloadNightFallbackHintGeocolour'
+        : 'downloadNightFallbackHint';
 
   return (
     <div className={`fixed inset-0 z-[510] flex items-center justify-center p-4 backdrop-blur-sm ${
@@ -2049,12 +2063,12 @@ export function ExportModal(props: ExportModalProps) {
           </div>
         )}
 
-        {isNightIrFallbackActive && selectedExportKinds.some((kind) => kind !== 'ir') && (
+        {nightHintKey && (
           <div className={`mb-4 flex items-start gap-2 rounded-lg border px-3 py-2.5 text-xs ${
             themedClass(isLight, 'border-blue-300 bg-blue-50 text-blue-800', 'border-blue-400/30 bg-blue-500/10 text-blue-200')
           }`}>
             <Moon className="w-3.5 h-3.5 mt-px shrink-0" aria-hidden="true" />
-            <span>{t('downloadNightFallbackHint')}</span>
+            <span>{t(nightHintKey)}</span>
           </div>
         )}
 
@@ -2486,13 +2500,14 @@ type Map2TitleBadgeProps = {
   /** The layers drawn: none under a standalone product. */
   activeLayers: ActiveLayers;
   baseProduct: BaseProduct;
-  isNightIrFallbackActive: boolean;
+  /** What stands in for the selected layers at night, if anything. */
+  nightFallbackBase: NightFallbackBase | null;
   t: Translator;
   theme: UiTheme;
 };
 
 export function Map2TitleBadge(props: Map2TitleBadgeProps) {
-  const { activeLayers, baseProduct, isNightIrFallbackActive, t, theme } = props;
+  const { activeLayers, baseProduct, nightFallbackBase, t, theme } = props;
   const isLight = theme === 'light';
 
   return (
@@ -2510,13 +2525,13 @@ export function Map2TitleBadge(props: Map2TitleBadgeProps) {
             ir: t('layerIr'),
           })}
       </div>
-      {isNightIrFallbackActive && (
+      {nightFallbackBase && (
         <div className={`mt-1.5 inline-flex items-center backdrop-blur-md px-2 py-1 rounded text-[10px] font-medium border shadow-xl ${
           isLight
             ? 'bg-blue-50 border-blue-300 text-blue-700'
             : 'bg-black/60 border-blue-400/35 text-blue-200'
         }`}>
-          {t('fallbackIrNightActive')}
+          {t(nightFallbackBase === 'geocolour' ? 'fallbackGeocolourNightActive' : 'fallbackIrNightActive')}
         </div>
       )}
     </div>

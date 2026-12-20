@@ -19,8 +19,8 @@ and "came back after two hours" is exactly issue #52's scenario.
 
 Two properties of that probe are load-bearing, both learned from issue #55:
 - **It verifies the layers actually *rendered*, not `activeLayers`.** At dusk
-  `shouldPreferIrBaseAtNight` draws IR as the base even in RGB+VIS mode where
-  `activeLayers.ir` is false, so probing the flagged-active set checked the
+  `isNightFallbackActive` draws a stand-in as the base (GeoColour in RGB+VIS
+  mode, raw IR in VIS+IR mode) that `activeLayers` does not name, so probing the flagged-active set checked the
   freshness of layers that weren't on screen while ignoring one that was. The
   set comes from `getRenderedWmsLayers`, derived from `computeLayerBlendState`
   so it cannot drift from what the renderers draw.

@@ -26,6 +26,7 @@ import {
   type IrStyle,
   type LayerBlendState,
   type MapOptions,
+  type NightFallbackBase,
   WMS_URL_DIRECT,
 } from './dualMapViewerShared';
 import type { Language } from './i18n';
@@ -342,7 +343,7 @@ type ExportOverlayLocale = {
   dateUtcLabel: string;
   fireHotspotSuffix: string;
   nightFallbackLabel: string;
-  nightFallbackValue: string;
+  nightFallbackValue: Record<NightFallbackBase, string>;
 };
 
 function getExportOverlayLocale(language: Language): ExportOverlayLocale {
@@ -354,7 +355,7 @@ function getExportOverlayLocale(language: Language): ExportOverlayLocale {
       dateUtcLabel: 'UTC DATE',
       fireHotspotSuffix: 'FIRE',
       nightFallbackLabel: 'SUN BELOW HORIZON',
-      nightFallbackValue: 'SHOWN IN IR 10.5',
+      nightFallbackValue: { ir: 'SHOWN IN IR 10.5', geocolour: 'SHOWN IN GEOCOLOUR' },
     };
   }
 
@@ -365,7 +366,7 @@ function getExportOverlayLocale(language: Language): ExportOverlayLocale {
     dateUtcLabel: 'DATE UTC',
     fireHotspotSuffix: 'FEUX',
     nightFallbackLabel: 'SOLEIL SOUS L\'HORIZON',
-    nightFallbackValue: 'AFFICHÉ EN IR 10.5',
+    nightFallbackValue: { ir: 'AFFICHÉ EN IR 10.5', geocolour: 'AFFICHÉ EN GEOCOLOUR' },
   };
 }
 
@@ -497,7 +498,7 @@ function applyTopInfoBadges(
   locale: ExportOverlayLocale,
   scale: number,
   fireHotspotEnabled: boolean,
-  isNightFallback: boolean,
+  nightFallback: NightFallbackBase | null,
 ) {
   const left = 10 * scale;
   const top = 10 * scale;
@@ -511,15 +512,16 @@ function applyTopInfoBadges(
 
   const layerBadge = drawInfoBadge(context, left, top, layerLabel, displayLayerType, scale);
   const dateBadge = drawInfoBadge(context, left + layerBadge.width + gap, top, locale.dateUtcLabel, utcLabel, scale);
-  // The layer badge still names what was asked for; this one says why the pixels are IR instead.
-  // Without it, an "RGB" file that plainly shows infrared would read as a rendering bug.
-  if (isNightFallback) {
+  // The layer badge still names what was asked for; this one says why the pixels are IR or
+  // GeoColour instead. Without it, an "RGB" file that plainly shows infrared would read as a
+  // rendering bug.
+  if (nightFallback) {
     drawInfoBadge(
       context,
       left + layerBadge.width + gap + dateBadge.width + gap,
       top,
       locale.nightFallbackLabel,
-      locale.nightFallbackValue,
+      locale.nightFallbackValue[nightFallback],
       scale,
     );
   }
@@ -727,8 +729,8 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
 
   /*
    * Each kind is rendered the way the live map renders its own layer set, including at night. The
-   * live view swaps the base for raw IR once the sun is down (`shouldPreferIrBaseAtNight`) and only
-   * `screen`-blends VIS over it; issue #71 made that identical across every mode. This renderer was
+   * live view swaps the base for a stand-in once the sun is down (`isNightFallbackActive`): raw IR,
+   * with VIS only `screen`-blended over it, or GeoColour alone where IR is not selected; issue #71 made that identical across every mode. This renderer was
    * left behind, so the same 22:00 scene came out at 26/255 mean luminance in RGB+VIS, 7 in RGB
    * alone and 125 in VIS+IR, against 94 on the map for all of them — and since the in-app animation
    * plays these frames, it went dark the moment it crossed dusk.
@@ -752,7 +754,8 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     }
     return blend;
   };
-  const isNightFallbackKind = (kind: ExportKind) => kindBlendFor(kind).baseLayer === 'ir' && kind !== 'ir';
+  const nightFallbackFor = (kind: ExportKind) => kindBlendFor(kind).nightFallbackBase;
+  const isNightFallbackKind = (kind: ExportKind) => nightFallbackFor(kind) !== null;
   // The same rule as the map: HD enhancement exists in RGB+VIS only. With all three layers on, the
   // RGB+VIS file of a pack used to get it although the map showed none.
   const isHdActive = isHdEnhancementActive(activeLayers, hdEnhanceEnabled);
@@ -764,20 +767,21 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     rgbVisOnlyNightBrightness: 1,
   });
   const dayKinds = new Set(requestedKinds.filter((kind) => !isNightFallbackKind(kind)));
-  const hasNightFallbackKind = requestedKinds.some(isNightFallbackKind);
+  const hasIrNightFallbackKind = requestedKinds.some((kind) => nightFallbackFor(kind) === 'ir');
 
-  // The night fallback needs IR for every kind it covers, and VIS only where the live view would
-  // still lay it over the IR base.
+  // The IR night fallback needs IR for every kind it covers, and VIS only where the live view would
+  // still lay it over the IR base. The GeoColour one needs GeoColour alone.
   const needsVis = dayKinds.has('vis') || dayKinds.has('hd') || dayKinds.has('sandwich') || dayKinds.has('hybrid')
     || requestedKinds.some((kind) => isNightFallbackKind(kind) && kindBlendFor(kind).isVisOverlayEnabled);
   const needsRgb = dayKinds.has('rgb') || dayKinds.has('hd') || dayKinds.has('hybrid');
   const needsIr = selectedKinds.has('ir')
     || dayKinds.has('sandwich')
     || dayKinds.has('hybrid')
-    || hasNightFallbackKind;
+    || hasIrNightFallbackKind;
 
-  // A standalone product is drawn as published, day and night, like its tiles on the map.
-  const needsGeocolour = requestedKinds.includes('geocolour');
+  // A standalone product is drawn as published, day and night, like its tiles on the map, and so is
+  // GeoColour standing in at night.
+  const needsGeocolour = requestedKinds.some((kind) => kind === 'geocolour' || nightFallbackFor(kind) === 'geocolour');
 
   const [imgVis, imgRgb, imgIr, imgFiretemp, imgGeocolour] = await Promise.all([
     needsVis ? loadImage(buildWmsUrl(LAYER_VIS, '', bbox, width, height, isoTime, colourSourceFormat)) : Promise.resolve(undefined),
@@ -990,6 +994,7 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
    * `screen`-blended over it where the kind has VIS — the only blend that leaves the IR intact,
    * since VIS is black at night (`.vis-overlay-layer-tiles-on-ir`). Unfiltered IR on purpose: the
    * live base carries no filter, and brightening it is what clipped a quarter of the scene (#71).
+   * Where the kind has no IR, the stand-in is GeoColour, drawn as published with no VIS on top.
    */
   const buildNightFallbackCanvas = (kind: ExportKind): HTMLCanvasElement => {
     const blend = kindBlendFor(kind);
@@ -997,6 +1002,10 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     outputCanvas.width = width;
     outputCanvas.height = height;
     const outputCtx = outputCanvas.getContext('2d')!;
+    if (blend.nightFallbackBase === 'geocolour') {
+      if (imgGeocolour) outputCtx.drawImage(imgGeocolour, 0, 0);
+      return outputCanvas;
+    }
     outputCtx.drawImage(irTempCanvas, 0, 0);
     if (blend.isVisOverlayEnabled && imgVis) {
       outputCtx.globalCompositeOperation = 'screen';
@@ -1133,7 +1142,7 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
   onProgress?.(45);
 
   const mimeType = imageFormat === 'jpeg' ? 'image/jpeg' : 'image/png';
-  const getBlob = async (canvasObj: HTMLCanvasElement, layerType: string, isNightFallback: boolean): Promise<Blob> => {
+  const getBlob = async (canvasObj: HTMLCanvasElement, layerType: string, nightFallback: NightFallbackBase | null): Promise<Blob> => {
     const tempCanvas = document.createElement('canvas');
     tempCanvas.width = width;
     tempCanvas.height = height;
@@ -1147,7 +1156,7 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     }
     tempCtx.drawImage(canvasObj, 0, 0);
     tempCtx.drawImage(overlayCanvas, 0, 0);
-    applyTopInfoBadges(tempCtx, exportUtcLabel, layerType, exportOverlayLocale, overlayScale, fireHotspotEnabled, isNightFallback);
+    applyTopInfoBadges(tempCtx, exportUtcLabel, layerType, exportOverlayLocale, overlayScale, fireHotspotEnabled, nightFallback);
     applyWatermark(tempCtx, width, height, exportOverlayLocale, overlayScale);
 
     return new Promise((resolve, reject) => {
@@ -1230,7 +1239,11 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
   }> = [];
   for (let index = 0; index < selectedDescriptors.length; index += 1) {
     const descriptor = selectedDescriptors[index];
-    const blob = await getBlob(descriptor.sourceCanvas, descriptor.badge, descriptor.isNightFallback);
+    const blob = await getBlob(
+      descriptor.sourceCanvas,
+      descriptor.badge,
+      descriptor.isNightFallback ? nightFallbackFor(descriptor.kind) : null,
+    );
     generatedFiles.push({ descriptor, blob });
     if (onProgress) {
       onProgress(45 + Math.round(((index + 1) / selectedDescriptors.length) * 45));

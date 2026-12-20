@@ -116,21 +116,25 @@ fire layer and the overlays on top like any other kind
 sources.
 
 **At night, the export window ticks only the composite on the map.** Every
-kind but IR is then rendered as the same IR stand-in (see below), so a pack of
-all of them repeated one picture. `getDefaultExportKinds` ticks every
+kind but IR is then rendered as its stand-in (see below), so a pack of all of
+them repeated the same picture. `getDefaultExportKinds` ticks every
 available kind by day, and only the composite of the active layers at night
 (`ir` for RGB+IR, which has no composite kind). The user can still tick the
 others.
 
 **The export renderer must render every kind the way the live map renders
-that kind's layer set, night included.** At night the map shows raw,
-unfiltered IR with VIS `screen`-blended over it (#71), and the dusk ramps of
-#69 apply to the cloud-only modes. `renderSatelliteFrames` decides this per
-kind (`kindBlendFor`, `isNightFallbackKind`, `buildNightFallbackCanvas`);
-those two fixes had once been made in the live view only, and the animation
-went near-black at night. A kind rendered as the IR fallback gets a "Soleil
-sous l'horizon · Affiché en IR 10.5" badge. Any change to live blending must be
-mirrored there.
+that kind's layer set, night included.** Below 1.5° of solar elevation a
+layer set with RGB or VIS gets a stand-in (`nightFallbackBase`): GeoColour
+where IR is not selected, drawn as published with nothing over it; raw,
+unfiltered IR where it is, with VIS `screen`-blended over it (#71). The dusk
+ramps of #69 apply to the cloud-only modes, which all have IR, so they never
+meet GeoColour. `renderSatelliteFrames` decides this per kind (`kindBlendFor`,
+`isNightFallbackKind`, `buildNightFallbackCanvas`), so a pack can mix both
+stand-ins and an animation switches frame by frame at dusk. Those fixes had
+once been made in the live view only, and the animation went near-black at
+night. A kind rendered as a stand-in gets a "Soleil sous l'horizon · Affiché en
+GeoColour" (or "en IR 10.5") badge and keeps its own file name. Any change to
+live blending must be mirrored there.
 
 **Source formats.** The animation frames and the export previews fetch RGB and
 VIS with `compactSources`, as `image/vnd.jpeg-png`: GeoServer answers JPEG

@@ -947,7 +947,7 @@ export default function DualMapViewer() {
     effectiveHybridVisOpacity,
     effectiveSandwichOpacity,
     getVisibleCities,
-    isNightIrFallbackActive,
+    nightFallbackBase,
     isRgbVisOnlyMode,
     rgbVisOnlyNightBrightness,
     isImageryUnavailable,
@@ -978,8 +978,8 @@ export default function DualMapViewer() {
   });
 
   // Which WMS layers are actually on screen right now — NOT simply `activeLayers` (issue #55).
-  // At dusk `shouldPreferIrBaseAtNight` renders IR as the base even in RGB+VIS mode, where
-  // `activeLayers.ir` is false; probing only the flagged-active layers left the visible base
+  // At dusk `isNightFallbackActive` renders a stand-in as the base (GeoColour in RGB+VIS mode, raw
+  // IR in VIS+IR mode), a layer `activeLayers` does not name; probing only the flagged-active layers left the visible base
   // layer's freshness unchecked, so it silently snapped to a different instant than the overlays.
   // Derived from `computeLayerBlendState`, the same function the renderers use to decide what to
   // draw, so the probe set cannot drift away from what is actually drawn.
@@ -1925,7 +1925,7 @@ export default function DualMapViewer() {
   };
 
   const openExportModal = () => {
-    const defaultKinds = getDefaultExportKinds(renderedLayers, isNightIrFallbackActive, baseProduct);
+    const defaultKinds = getDefaultExportKinds(renderedLayers, nightFallbackBase !== null, baseProduct);
     const nextSelection: Record<ExportKind, boolean> = {
       vis: defaultKinds.includes('vis'),
       rgb: defaultKinds.includes('rgb'),
@@ -2350,7 +2350,7 @@ export default function DualMapViewer() {
         <div className="w-full h-full relative z-0">
           <div className="absolute top-4 left-4 right-4 z-[400] flex flex-col gap-2 pointer-events-none">
           <div className="flex flex-wrap items-start gap-2">
-          <Map2TitleBadge activeLayers={renderedLayers} baseProduct={baseProduct} isNightIrFallbackActive={isNightIrFallbackActive} t={t} theme={resolvedTheme} />
+          <Map2TitleBadge activeLayers={renderedLayers} baseProduct={baseProduct} nightFallbackBase={nightFallbackBase} t={t} theme={resolvedTheme} />
 
           <Map2ControlBar
             isLocked={isMapLocked}
@@ -2622,7 +2622,7 @@ export default function DualMapViewer() {
         })()}
         hdEnhanceEnabled={isHdActive}
         isExporting={isExporting}
-        isNightIrFallbackActive={isNightIrFallbackActive}
+        isNightFallbackActive={nightFallbackBase !== null}
         isOpen={isExportModalOpen}
         isPreviewLoading={isPreviewLoading}
         onClose={closeExportModal}
