@@ -143,6 +143,8 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
   // re-running whenever it changes — rebuilding every layer is exactly what a time change must
   // stop doing (issue #79).
   const currentTimeRef = useRef(currentTime);
+  // Latest-ref, written during render so that effects of the same pass already see the new time.
+  // oxlint-disable-next-line react/refs
   currentTimeRef.current = currentTime;
 
   const tileRetryQueueRef = useRef<Array<{ element: RetriableTile; url: string }>>([]);
@@ -1270,6 +1272,8 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
 
       // The modal has to stand in for the wait, since Leaflet isn't loading anything yet: the
       // whole point is that the map still shows the previous frame while this runs.
+      // Deliberate: the indicator has to open as the prewarm starts, before Leaflet loads anything.
+      // oxlint-disable-next-line react/set-state-in-effect
       setIsMapLoading(true);
       const warm = prewarmTilesForTime(layers, isoTime, (done, total) => {
         if (cancelled) return;
