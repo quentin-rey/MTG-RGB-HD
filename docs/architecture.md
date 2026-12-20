@@ -1,0 +1,70 @@
+# Architecture
+
+## Entry chain
+
+`index.html` → `src/main.tsx` → `src/App.tsx` → `src/components/DualMapViewer.tsx`
+(the entire application is one feature component tree rooted here). `server.ts`
+is a thin Express wrapper that runs Vite in middleware mode for dev, or serves
+`dist/` statically in production, under `/MTG-RGB-HD/`. There is no fallback to
+`index.html`: a missing script must answer 404, not HTML.
+
+## Modules in `src/components/`
+
+The app is not split by "feature folders" — it's split by **concern**, with
+`DualMapViewer.tsx` as the orchestrator that wires everything together:
+
+- **`dualMapViewerShared.ts`** — no React: constants (WMS URL, layer IDs, IR
+  style variants, localStorage key registry `STORAGE_KEYS`, default map
+  bounds/center), shared types (`ActiveLayers`, `MapOptions`, `ExportKind`,
+  `MapViewState`, `IrStyle`, `HdEnhancementPreset`), localStorage read/write
+  helpers, and solar-elevation math (`getSolarElevation` /
+  `getDaylightVisFactor`, used to auto-attenuate VIS brightness at night).
+  This is also the **single source of truth for layer-blending math**, used
+  by both `useDualMapLeaflet.ts` (live view) and `dualMapExport.ts` (still/GIF
+  export) so the two renderers can't silently drift apart — they used to
+  duplicate this logic with slightly different formulas:
+  - `computeLayerBlendState()` — derives every opacity/mode flag (base layer,
+    RGB↔IR night transition, cloud-only-IR mode, effective VIS/IR opacities)
+    from `activeLayers` + solar elevation.
+  - `computeCloudOnlyIrRgba()` — the VIS/RGB cloud-detection-mask-over-IR pixel
+    algorithm, shared between the live per-tile canvas renderer and the
+    per-frame export renderer.
+  - `getHdEnhancementProfile()` / `HD_ENHANCEMENT_PROFILES` — the
+    sharpen/contrast/saturation multipliers per HD-enhancement preset, used by
+    both the live CSS-filter preview (`DualMapViewer.tsx`) and the actual
+    canvas enhancement algorithm (`dualMapExport.ts`).
+  - `themedClass(isLight, lightClasses, darkClasses)` — the light/dark class
+    picker used everywhere instead of inline `isLight ? '...' : '...'`
+    ternaries. Use it for any new two-way theme conditional; three-way
+    ternaries (e.g. an active/selected state layered on top of light/dark)
+    are left as plain ternaries since wrapping those in `themedClass` doesn't
+    reduce complexity.
+- **`shareSnapshot.ts`** — no React: the `ShareSnapshot` type (every
+  value that fully describes the current view) plus
+  `encodeShareSnapshot`/`decodeShareSnapshot` (base64url JSON in the `view`
+  URL query param) and `readShareSnapshotFromUrl`. Also owns the small
+  `AnimationPreset`/`ThemeMode` literal-union types since `ShareSnapshot`
+  needs them and they're otherwise just UI-local unions.
+- **`useShareLink.ts`** — owns the share-toast state (auto-dismiss after
+  2.2s) and `copyShareLink(snapshot, messages)` (builds the URL from a
+  `ShareSnapshot`, writes it to the clipboard, sets the toast). It does not
+  assemble the `ShareSnapshot` itself — that still happens in
+  `DualMapViewer.tsx`'s `shareCurrentView`, since building it means reading
+  ~30 fields of state that live in several different hooks; only the
+  clipboard/toast mechanics were worth extracting.
+- **`i18n.ts`** — flat FR/EN string dictionaries plus `getTranslator`; no i18n
+  framework, just a keyed lookup object.
+
+## State flow
+
+`DualMapViewer.tsx` is the single source of truth: it composes
+`useImageAdjustments`, `useViewerPanelsState`, and `useDualMapLeaflet`,
+derives `ActiveLayers`/`ExportKind` combinations via helpers from
+`dualMapViewerShared.ts`, and passes everything down as props to the panel
+components and the export functions. There is no global state
+library — state lives in this one component tree and localStorage.
+
+## Path alias
+
+`@/*` resolves to the repo root (configured in both `tsconfig.json` and
+`vite.config.ts`) — e.g. `@/src/components/...`.

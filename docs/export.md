@@ -1,0 +1,117 @@
+# Export and animation
+
+## Modules
+
+- **`dualMapExport.ts`** — canvas-based export pipeline, independent of the
+  live Leaflet maps. Builds WMS image requests directly (`buildWmsUrl`),
+  composites layers on `<canvas>`, applies the HD-enhancement algorithm
+  (`applyHdEnhancement`: sharpen/local-contrast/highlight-shadow protection/
+  noise reduction), draws overlay watermarks/info badges, and exposes
+  `downloadSatellitePack` (PNG/JPEG stills — a single file directly via
+  file-saver if exactly one kind is selected, otherwise a ZIP via JSZip),
+  `generateExportPreviews` (same pipeline at a small `maxDimension`, returning
+  object URLs for the download modal's thumbnails — real output, not a
+  hand-drawn approximation, so what you see is what you get), and
+  `exportAnimationGif` (multi-frame GIF via `gifenc`, with palette
+  per-frame/global and configurable dithering), and `exportAnimationWebm`
+  (the same animation as a WebM video). Both `downloadSatellitePack`
+  and `exportAnimationGif` take an optional `maxDimension` (still exports
+  default to the caller-chosen resolution; there's no fixed 4096 anymore) and
+  an `onProgress(0-100)` callback — for stills this is phase-weighted (25%
+  after the WMS images load, 45% after the composite canvases + overlay are
+  built, 45→90% spread across each selected file's blob encoding, the last
+  10% during `zip.generateAsync`'s own progress callback when zipping).
+  `exportAnimationGif` and `exportAnimationWebm` share their frame-rendering
+  step (`renderAnimationFrameBlobs`, 0-45% progress): one still per
+  `frameTimes` entry through the exact same WMS-fetch pipeline as a single
+  still export. This is unlike a live capture (a
+  `requestAnimationFrame` loop redrawing already-loaded maps in real
+  time) — here each animation frame needs its own round-trip to the WMS
+  endpoint, so there's nothing to capture live; a video export is a fixed
+  sequence of pre-rendered stills replayed into a `<canvas>` at `fps` and
+  captured via `MediaRecorder`/`canvas.captureStream()` (45-100% progress).
+  Don't bring a real-time capture pattern here without accounting
+  for that difference. `exportAnimationWebm` renders its frames as opaque
+  JPEG (`imageFormat: 'jpeg'`, unlike the GIF export's default PNG) since
+  VP8/VP9 has no alpha channel — a transparent PNG frame (e.g. panned past
+  WMS coverage) would let the previous frame's pixels show through at the
+  edges instead of a clean opaque background. It throws `'webm-unsupported'`
+  if the browser has no WebM `MediaRecorder` support at all (some Safari
+  versions) — `DualMapViewer.tsx`'s `exportWebm` catches that specific
+  message to show a dedicated "not supported" alert instead of the generic
+  export-failed one.
+  The RGB+VIS ("hd" kind, badge/filename now say "RGB+VIS" without "HD" unless
+  `hdEnhanceEnabled` is actually on — `getExportBadge`/`getExportFileBaseName`
+  in `dualMapViewerShared.ts` are the single source for that naming, used by
+  both the export pipeline and the download modal's filename preview so they
+  can't disagree) builder applies the `RGB_VIS_FUSION` boost constants
+  (`dualMapViewerShared.ts`) to the **raw** WMS images (`rgbRawCanvas`/
+  `visRawCanvas`/`irTempCanvas`), not to `rgbTempCanvas`/`visTempCanvas` (which
+  already have the plain user-slider filter baked in for the standalone
+  'rgb'/'vis' exports) — re-filtering an already-filtered canvas silently
+  squares the saturation/contrast boost, which is what made RGB+VIS exports
+  render visibly darker than the live view for the same slider settings (a
+  real, shipped bug). `RGB_VIS_FUSION` and the day/night
+  `rgbVisOnlyNightBrightness` factor are computed once in
+  `computeLayerBlendState()` and consumed by both the live CSS-filter renderer
+  and this export builder for exactly this reason — don't reintroduce
+  file-local copies of these constants, they drift.
+- **`canvasFilter.ts`** — `drawFiltered()`, the only place allowed to set
+  `context.filter`. Safari ignores that property without any error, so every
+  export and animation frame used to come out there with the raw pixels, whatever
+  the sliders said. Support is detected by reading back a filtered pixel, once
+  (`'filter' in context` lies as soon as something has assigned it). Browsers that
+  support it keep the native path; the others compute the same filter string on
+  the pixels. The fallback clamps between two functions and truncates
+  `brightness`/`contrast` because Chrome does. A new filter function must be added
+  to `parseFilter`, which throws on unknown ones, and checked in WebKit: Chrome
+  never runs the fallback. To exercise it in Chrome, replace the `filter` property
+  of `CanvasRenderingContext2D.prototype` with a no-op accessor before the page
+  loads.
+
+## In-app animation
+
+`TimeDock`'s animation panel is the only route to a GIF or a WebM. It plays
+**pre-rendered frames** — the same `renderAnimationFrameBlobs` the exports use —
+as an `<img>` overlay above the map, not Leaflet tiles: `setParams` drops the
+whole grid on every time change, which measured at 58% of playback time showing
+a blank map. The rendered blobs stay cached after the animation is closed
+(`playbackCacheRef`, keyed on everything a frame's pixels depend on plus the
+range *selection*, not the resolved frame list — issue #91; it also keeps the
+skipped-slot count), so reopening or downloading costs no render at all — both
+`exportAnimationGif` and `exportAnimationWebm` take an optional `frameBlobs`
+for exactly that. If you add a new encoder, give it the same parameter, or the
+download silently re-fetches every frame.
+
+**MTG does not publish every ten-minute slot.** GeoServer answers a request for
+a missing one with HTTP **200** and a `ServiceExceptionReport` XML body, which
+an `<img>` can only report as a generic error — so `loadImage` diagnoses the
+failure (`diagnoseImageFailure`) and throws `WMS_TIME_UNAVAILABLE`, which
+`renderAnimationFrameBlobs` treats as "drop this frame and carry on". Aborting
+instead is what made a 12h animation fail outright around frame 18 of 73 while
+a 3h one always worked. The caller must filter its own frame list by
+`onSkippedFrames` or the timestamps drift off the images.
+
+Anything that would end a running animation goes through `requestPlaybackExit`
+— the time slider, the date field, the arrow keys, "Dernier"/`L`, and turning
+auto-update back on. A guard that only covered pans and zooms made the rule
+impossible to remember. Window key listeners (the shortcuts in
+`DualMapViewer.tsx`, the arrows in `TimeDock`) read their actions from a
+latest-ref at keypress time: a listener that captured a callback from before
+the animation started is how the first arrow press used to slip past the guard.
+
+While frames are on screen the map controls are locked: `Map2ControlBar` is
+`inert`, and the `F`, `R` and `S` shortcuts are refused with a toast (`F` used
+to close the animation silently by changing the layer set). Starting an
+animation suspends auto-update and the falling edge of `isPlaybackBusy` gives
+it back, whatever ended the session.
+
+**The export renderer must render every kind the way the live map renders
+that kind's layer set, night included.** At night the map shows raw,
+unfiltered IR with VIS `screen`-blended over it (#71), and the dusk ramps of
+#69 apply to the cloud-only modes. `renderSatelliteFrames` decides this per
+kind (`kindBlendFor`, `isNightFallbackKind`, `buildNightFallbackCanvas`);
+those two fixes had once been made in the live view only, and the animation
+went near-black at night. A kind rendered as the IR fallback gets a "Soleil
+sous l'horizon · Affiché en IR 10.5" badge. Any change to live blending must be
+mirrored there.
