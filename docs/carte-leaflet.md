@@ -49,6 +49,25 @@
   with fast alternating zoom (wheel *and* buttons) after letting the app sit
   idle >12s, so no watchdog is armed to mask the leak.
 
+  Three more rules about this indicator, from the UX-01 and UX-02 audit fixes:
+  1. **Bind a layer before adding it.** Leaflet starts the first tiles
+     synchronously inside `addTo`, so a `bindLayerLoading` call after it
+     misses their `tileloadstart`. The base layer used to be bound that way:
+     its first screenful was never counted, and the indicator closed on its
+     900 ms no-start timeout while every tile was still loading.
+  2. **The watchdog measures silence, not age.** Each tile that starts or
+     ends pushes back a watchdog already running (`extendLoadingWatchdog`), so
+     it fires only after 12 s without progress. Under the rate limit, tiles
+     can trickle in for longer than 12 s. Progress never arms a watchdog,
+     only `beginLoadingCycle` does, so the zoom check above still works.
+  3. **Failures are derived per tile too.** Each binding records how its
+     tiles ended (`loadedKeys`, `failedKeys`). A tile counts as failed once
+     its first retry has failed as well (`TILE_FAILED_AFTER_ERRORS`), and
+     leaves both sets when Leaflet unloads it. When at least half of the
+     tiles failed, `isImageryUnavailable` shows the "Images indisponibles"
+     banner. Its "Réessayer" button calls `retryImagery`, which redraws the
+     existing layers (new tiles, fresh retry budget) without rebuilding them.
+
   Back to that hybrid LRU cache: its key buckets the continuous
   VIS mask weight to 1 decimal (10 buckets) rather than 2 — keying on the raw
   2-decimal weight meant almost every pan tick minted a near-duplicate entry
