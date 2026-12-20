@@ -72,7 +72,18 @@ type DownloadSatellitePackOptions = {
 type RenderSatelliteFramesOptions = Omit<DownloadSatellitePackOptions, 'currentTime'> & {
   currentTime: string;
   maxDimension?: number;
+  /**
+   * Fetch RGB and VIS as `image/vnd.jpeg-png`: JPEG where the image is opaque, PNG where it has
+   * transparency (the edge of the disc). An RGB tile measured 137 KB in PNG and 13 KB this way.
+   * For the animation and the previews only (OPT-01 in the audit): the still export keeps PNG,
+   * so "PNG (sans perte)" stays lossless. IR and fires stay PNG everywhere.
+   */
+  compactSources?: boolean;
 };
+
+/** The source format of the RGB and VIS images: see `compactSources`. */
+const COMPACT_SOURCE_FORMAT = 'image/vnd.jpeg-png';
+const LOSSLESS_SOURCE_FORMAT = 'image/png';
 
 export type GifPaletteMode = 'per-frame' | 'global';
 export type GifDitherLevel = 'none' | 'low' | 'medium' | 'high';
@@ -519,8 +530,9 @@ function buildWmsUrl(
   width: number,
   height: number,
   isoTime: string,
+  format: string = LOSSLESS_SOURCE_FORMAT,
 ) {
-  return `${WMS_URL_DIRECT}?service=WMS&request=GetMap&layers=${encodeURIComponent(layer)}&styles=${encodeURIComponent(style)}&format=image/png&transparent=true&version=1.1.1&srs=EPSG:3857&bbox=${bbox}&width=${width}&height=${height}&time=${encodeURIComponent(isoTime)}`;
+  return `${WMS_URL_DIRECT}?service=WMS&request=GetMap&layers=${encodeURIComponent(layer)}&styles=${encodeURIComponent(style)}&format=${format}&transparent=true&version=1.1.1&srs=EPSG:3857&bbox=${bbox}&width=${width}&height=${height}&time=${encodeURIComponent(isoTime)}`;
 }
 
 /**
@@ -662,9 +674,11 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     getVisibleCities,
     imageFormat = 'png',
     onProgress,
+    compactSources = false,
   } = options;
 
   if (requestedKinds.length === 0) return { width: 0, height: 0, files: [] };
+  const colourSourceFormat = compactSources ? COMPACT_SOURCE_FORMAT : LOSSLESS_SOURCE_FORMAT;
 
   // Computed fresh from this call's own `currentTime` (rather than passed in once by the
   // caller) so animation exports get each frame's own correct day/night state — this function
@@ -760,8 +774,8 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     || hasNightFallbackKind;
 
   const [imgVis, imgRgb, imgIr, imgFiretemp] = await Promise.all([
-    needsVis ? loadImage(buildWmsUrl(LAYER_VIS, '', bbox, width, height, isoTime)) : Promise.resolve(undefined),
-    needsRgb ? loadImage(buildWmsUrl(LAYER_RGB, '', bbox, width, height, isoTime)) : Promise.resolve(undefined),
+    needsVis ? loadImage(buildWmsUrl(LAYER_VIS, '', bbox, width, height, isoTime, colourSourceFormat)) : Promise.resolve(undefined),
+    needsRgb ? loadImage(buildWmsUrl(LAYER_RGB, '', bbox, width, height, isoTime, colourSourceFormat)) : Promise.resolve(undefined),
     needsIr ? loadImage(buildWmsUrl(LAYER_IR, irStyle, bbox, width, height, isoTime)) : Promise.resolve(undefined),
     fireHotspotEnabled ? loadImage(buildWmsUrl(LAYER_FIRETEMP, '', bbox, width, height, isoTime)) : Promise.resolve(undefined),
   ]);
@@ -1252,7 +1266,7 @@ export async function downloadSatellitePack(options: DownloadSatellitePackOption
 export async function generateExportPreviews(
   options: Omit<DownloadSatellitePackOptions, 'onProgress' | 'maxDimension' | 'imageFormat'>,
 ): Promise<Array<{ kind: ExportKind; url: string }>> {
-  const { files } = await renderSatelliteFrames({ ...options, maxDimension: 360 });
+  const { files } = await renderSatelliteFrames({ ...options, maxDimension: 360, compactSources: true });
   return files.map(({ descriptor, blob }) => ({ kind: descriptor.kind, url: URL.createObjectURL(blob) }));
 }
 
@@ -1294,6 +1308,7 @@ export async function renderAnimationFrameBlobs(options: RenderAnimationFramesOp
         currentTime: time,
         requestedKinds: [kind],
         maxDimension,
+        compactSources: true,
       });
     } catch (error) {
       // MTG does not publish every ten-minute slot: a scan can be missing, and GeoServer answers

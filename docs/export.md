@@ -118,3 +118,13 @@ those two fixes had once been made in the live view only, and the animation
 went near-black at night. A kind rendered as the IR fallback gets a "Soleil
 sous l'horizon · Affiché en IR 10.5" badge. Any change to live blending must be
 mirrored there.
+
+**Source formats.** The animation frames and the export previews fetch RGB and
+VIS with `compactSources`, as `image/vnd.jpeg-png`: GeoServer answers JPEG
+where the image is opaque and PNG where it has transparency, so the edge of
+the disc keeps its alpha. An RGB tile measured 137 KB in PNG and 13 KB this
+way. The still export keeps `image/png`, so "PNG (sans perte)" stays lossless;
+IR is a palette image and the fire layer is thresholded, so both stay PNG
+everywhere. Checked on a real RGB+VIS+IR export at 1920 px: 39 dB PSNR
+against the PNG sources, no pixel off by more than 24/255, and the same
+cloud mask. `e2e/formats.spec.ts` checks the format of each request.
