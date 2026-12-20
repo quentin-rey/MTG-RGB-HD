@@ -136,9 +136,15 @@ npm install
 # Development server
 npm run dev
 
-# Type checking (there's no unit-test suite; CI additionally builds the app
-# and boots the built server to check it answers — see below)
+# Type checking and lint
 npm run lint
+
+# Unit tests (Vitest)
+npm test
+
+# Browser tests on the production build, in Chromium and WebKit, with EUMETSAT
+# simulated (first time: npx playwright install chromium webkit)
+npm run test:e2e
 
 # Production build (client + server bundle) and run
 npm run build
@@ -168,13 +174,14 @@ Every pull request must pass two required checks before it can be merged:
 
 | Check | What it does |
 | --- | --- |
-| `lint` | `npm run lint`: `tsc --noEmit` (strict type checking), then `oxlint` (React hook dependencies, unused code) |
+| `lint` | `npm run lint`: `tsc --noEmit` (strict type checking), then `oxlint` (React hook dependencies, unused code); then `npm test` |
 | `build` | `npm run build`, then boots the built server and verifies it answers with the built page |
 
 The `build` check exists because type checking sees none of the bundler's
 module resolution, the Vite plugins or the asset pipeline — and because a
 server can build cleanly and still die on startup, which has happened here
-before. Pushes to `main` additionally deploy to GitHub Pages.
+before. A third job, `e2e`, runs `npm run test:e2e` in Chromium and WebKit.
+Pushes to `main` additionally deploy to GitHub Pages.
 
 ---
 
