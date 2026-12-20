@@ -2147,7 +2147,7 @@ export default function DualMapViewer() {
       }`}
       style={dynamicTileStyleVars}
     >
-      <div className={`min-h-16 flex flex-wrap items-center justify-between px-3 py-2 sm:px-6 border-b shadow-sm z-10 shrink-0 gap-2 sm:gap-3 ${
+      <header className={`min-h-16 flex flex-wrap items-center justify-between px-3 py-2 sm:px-6 border-b shadow-sm z-10 shrink-0 gap-2 sm:gap-3 ${
         themedClass(resolvedTheme === 'light', 'bg-slate-50 border-slate-200', 'bg-[#111] border-white/10')
       }`}>
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -2298,6 +2298,8 @@ export default function DualMapViewer() {
           <button
             onClick={() => openExportModal()}
             disabled={isExporting}
+            // The text below is hidden on phones, which left the button without a name there.
+            aria-label={isExporting ? `${t('generating')} ${downloadProgress}%` : t('export')}
             className={`flex items-center justify-center gap-2 w-11 h-11 sm:w-auto sm:h-auto sm:px-4 sm:py-2 rounded-md font-medium text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0 ${
               resolvedTheme === 'light'
                 ? 'bg-slate-900 text-white hover:bg-slate-700'
@@ -2310,10 +2312,10 @@ export default function DualMapViewer() {
             </span>
           </button>
         </div>
-      </div>
+      </header>
 
       {/* Maps Layout */}
-      <div className="flex-1 w-full min-h-0 relative z-0">
+      <main className="flex-1 w-full min-h-0 relative z-0">
         <div className="w-full h-full relative z-0">
           <div className="absolute top-4 left-4 right-4 z-[400] flex flex-col gap-2 pointer-events-none">
           <div className="flex flex-wrap items-start gap-2">
@@ -2518,7 +2520,7 @@ export default function DualMapViewer() {
             </div>
           )}
         </div>
-      </div>
+      </main>
 
       <HelpModal helpRef={helpRef} isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} t={t} theme={resolvedTheme} />
       <InfoModal infoRef={infoRef} isOpen={isInfoOpen} onClose={() => setIsInfoOpen(false)} t={t} theme={resolvedTheme} />
@@ -2536,6 +2538,13 @@ export default function DualMapViewer() {
         theme={resolvedTheme}
         themeMode={themeMode}
       />
+
+      {/* Live region: it has to exist before its text changes to be announced. States only, not the
+          percentages, which would be read out continuously. */}
+      <div role="status" className="sr-only">
+        {shareToastMessage
+          ?? (isExporting ? t('generating') : isMapLoading && !isBackgroundRefresh ? t('loadingTiles') : '')}
+      </div>
 
       {shareToastMessage && (
         <div className={`fixed left-1/2 -translate-x-1/2 top-20 sm:top-24 z-[610] pointer-events-none px-4 py-2 text-xs rounded-md border shadow-xl backdrop-blur-md ${
