@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react';
 
 import {
   DEFAULT_FIRE_HOTSPOT_THRESHOLDS,
+  type AdjustmentName,
   type HdEnhancementPreset,
   IR_STYLES,
   STORAGE_KEYS,
+  clampAdjustment,
   readStoredBoolean,
   readStoredNumber,
   readStoredString,
@@ -35,26 +37,29 @@ const DEFAULTS = {
   visContrast: 1.15,
 } as const;
 
+const readStoredAdjustment = (name: AdjustmentName) =>
+  clampAdjustment(name, readStoredNumber(STORAGE_KEYS[name], DEFAULTS[name]));
+
 export function useImageAdjustments() {
-  const [visBrightness, setVisBrightness] = useState(() => readStoredNumber(STORAGE_KEYS.visBrightness, DEFAULTS.visBrightness));
-  const [visContrast, setVisContrast] = useState(() => readStoredNumber(STORAGE_KEYS.visContrast, DEFAULTS.visContrast));
-  const [rgbSaturation, setRgbSaturation] = useState(() => readStoredNumber(STORAGE_KEYS.rgbSaturation, DEFAULTS.rgbSaturation));
-  const [hdEnhanceSharpen, setHdEnhanceSharpen] = useState(() => readStoredNumber(STORAGE_KEYS.hdEnhanceSharpen, DEFAULTS.hdEnhanceSharpen));
-  const [hdEnhanceRadius, setHdEnhanceRadius] = useState(() => readStoredNumber(STORAGE_KEYS.hdEnhanceRadius, DEFAULTS.hdEnhanceRadius));
+  const [visBrightness, setVisBrightness] = useState(() => readStoredAdjustment('visBrightness'));
+  const [visContrast, setVisContrast] = useState(() => readStoredAdjustment('visContrast'));
+  const [rgbSaturation, setRgbSaturation] = useState(() => readStoredAdjustment('rgbSaturation'));
+  const [hdEnhanceSharpen, setHdEnhanceSharpen] = useState(() => readStoredAdjustment('hdEnhanceSharpen'));
+  const [hdEnhanceRadius, setHdEnhanceRadius] = useState(() => readStoredAdjustment('hdEnhanceRadius'));
   const [hdEnhanceLocalContrast, setHdEnhanceLocalContrast] = useState(() =>
-    readStoredNumber(STORAGE_KEYS.hdEnhanceLocalContrast, DEFAULTS.hdEnhanceLocalContrast),
+    readStoredAdjustment('hdEnhanceLocalContrast'),
   );
   const [hdEnhanceHighlightProtection, setHdEnhanceHighlightProtection] = useState(() =>
-    readStoredNumber(STORAGE_KEYS.hdEnhanceHighlightProtection, DEFAULTS.hdEnhanceHighlightProtection),
+    readStoredAdjustment('hdEnhanceHighlightProtection'),
   );
   const [hdEnhanceSaturationAdjust, setHdEnhanceSaturationAdjust] = useState(() =>
-    readStoredNumber(STORAGE_KEYS.hdEnhanceSaturationAdjust, DEFAULTS.hdEnhanceSaturationAdjust),
+    readStoredAdjustment('hdEnhanceSaturationAdjust'),
   );
   const [hdEnhanceNoiseReduction, setHdEnhanceNoiseReduction] = useState(() =>
-    readStoredNumber(STORAGE_KEYS.hdEnhanceNoiseReduction, DEFAULTS.hdEnhanceNoiseReduction),
+    readStoredAdjustment('hdEnhanceNoiseReduction'),
   );
   const [hdEnhanceShadowProtection, setHdEnhanceShadowProtection] = useState(() =>
-    readStoredNumber(STORAGE_KEYS.hdEnhanceShadowProtection, DEFAULTS.hdEnhanceShadowProtection),
+    readStoredAdjustment('hdEnhanceShadowProtection'),
   );
   const [hdEnhancePreset, setHdEnhancePreset] = useState<HdEnhancementPreset>(() => {
     const value = readStoredString(STORAGE_KEYS.hdEnhancePreset, DEFAULTS.hdEnhancePreset);
@@ -62,12 +67,12 @@ export function useImageAdjustments() {
       ? value
       : DEFAULTS.hdEnhancePreset;
   });
-  const [hdEnhanceStrength, setHdEnhanceStrength] = useState(() => readStoredNumber(STORAGE_KEYS.hdEnhanceStrength, DEFAULTS.hdEnhanceStrength));
+  const [hdEnhanceStrength, setHdEnhanceStrength] = useState(() => readStoredAdjustment('hdEnhanceStrength'));
   const [hdEnhanceEnabled, setHdEnhanceEnabled] = useState(() =>
     readStoredBoolean(STORAGE_KEYS.hdEnhanceEnabled, DEFAULTS.hdEnhanceEnabled),
   );
-  const [rgbHdOpacity, setRgbHdOpacity] = useState(() => readStoredNumber(STORAGE_KEYS.rgbHdOpacity, DEFAULTS.rgbHdOpacity));
-  const [sandwichOpacity, setSandwichOpacity] = useState(() => readStoredNumber(STORAGE_KEYS.sandwichOpacity, DEFAULTS.sandwichOpacity));
+  const [rgbHdOpacity, setRgbHdOpacity] = useState(() => readStoredAdjustment('rgbHdOpacity'));
+  const [sandwichOpacity, setSandwichOpacity] = useState(() => readStoredAdjustment('sandwichOpacity'));
   const [autoReduceVisAtNight, setAutoReduceVisAtNight] = useState(() =>
     readStoredBoolean(STORAGE_KEYS.autoReduceVisAtNight, DEFAULTS.autoReduceVisAtNight),
   );
@@ -76,13 +81,13 @@ export function useImageAdjustments() {
     return IR_STYLES.some((style) => style.id === saved) ? (saved as IrStyle) : DEFAULTS.irStyle;
   });
   const [fireHotspotOpacity, setFireHotspotOpacity] = useState(() =>
-    readStoredNumber(STORAGE_KEYS.fireHotspotOpacity, DEFAULTS.fireHotspotOpacity),
+    readStoredAdjustment('fireHotspotOpacity'),
   );
   const [fireHotspotMinRedBlueDiff, setFireHotspotMinRedBlueDiff] = useState(() =>
-    readStoredNumber(STORAGE_KEYS.fireHotspotMinRedBlueDiff, DEFAULTS.fireHotspotMinRedBlueDiff),
+    readStoredAdjustment('fireHotspotMinRedBlueDiff'),
   );
   const [fireHotspotMinBrightness, setFireHotspotMinBrightness] = useState(() =>
-    readStoredNumber(STORAGE_KEYS.fireHotspotMinBrightness, DEFAULTS.fireHotspotMinBrightness),
+    readStoredAdjustment('fireHotspotMinBrightness'),
   );
 
   useEffect(() => {

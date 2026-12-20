@@ -15,6 +15,8 @@ import {
   sanitizeUtcMinuteValue,
   IR_STYLES,
   sanitizeActiveLayers,
+  ARCHIVE_START,
+  clampAdjustment,
   STORAGE_KEYS,
   type ActiveLayers,
   type HdEnhancementPreset,
@@ -489,7 +491,7 @@ export default function DualMapViewer() {
   const [activeLayers, setActiveLayers] = useState<ActiveLayers>(() => {
     const fromShare = sharedSnapshot?.activeLayers;
     if (fromShare) return sanitizeActiveLayers(fromShare);
-    const stored = readStoredJson<ActiveLayers>(STORAGE_KEYS.activeLayers, DEFAULT_ACTIVE_LAYERS);
+    const stored = readStoredJson<unknown>(STORAGE_KEYS.activeLayers, DEFAULT_ACTIVE_LAYERS);
     return sanitizeActiveLayers(stored);
   });
   const [fireHotspotEnabled, setFireHotspotEnabled] = useState<boolean>(() => {
@@ -608,28 +610,28 @@ export default function DualMapViewer() {
     if (!sharedSnapshot) return;
 
     if (typeof sharedSnapshot.visBrightness === 'number') {
-      setVisBrightness(Math.max(0.6, Math.min(1.8, sharedSnapshot.visBrightness)));
+      setVisBrightness(clampAdjustment('visBrightness', sharedSnapshot.visBrightness));
     }
     if (typeof sharedSnapshot.visContrast === 'number') {
-      setVisContrast(Math.max(0.6, Math.min(2, sharedSnapshot.visContrast)));
+      setVisContrast(clampAdjustment('visContrast', sharedSnapshot.visContrast));
     }
     if (typeof sharedSnapshot.rgbSaturation === 'number') {
-      setRgbSaturation(Math.max(0.5, Math.min(2, sharedSnapshot.rgbSaturation)));
+      setRgbSaturation(clampAdjustment('rgbSaturation', sharedSnapshot.rgbSaturation));
     }
     if (typeof sharedSnapshot.rgbHdOpacity === 'number') {
-      setRgbHdOpacity(Math.max(0.1, Math.min(1, sharedSnapshot.rgbHdOpacity)));
+      setRgbHdOpacity(clampAdjustment('rgbHdOpacity', sharedSnapshot.rgbHdOpacity));
     }
     if (typeof sharedSnapshot.sandwichOpacity === 'number') {
-      setSandwichOpacity(Math.max(0.1, Math.min(1, sharedSnapshot.sandwichOpacity)));
+      setSandwichOpacity(clampAdjustment('sandwichOpacity', sharedSnapshot.sandwichOpacity));
     }
     if (typeof sharedSnapshot.fireHotspotOpacity === 'number') {
-      setFireHotspotOpacity(Math.max(0.1, Math.min(1, sharedSnapshot.fireHotspotOpacity)));
+      setFireHotspotOpacity(clampAdjustment('fireHotspotOpacity', sharedSnapshot.fireHotspotOpacity));
     }
     if (typeof sharedSnapshot.fireHotspotMinRedBlueDiff === 'number') {
-      setFireHotspotMinRedBlueDiff(Math.max(0, Math.min(255, sharedSnapshot.fireHotspotMinRedBlueDiff)));
+      setFireHotspotMinRedBlueDiff(clampAdjustment('fireHotspotMinRedBlueDiff', sharedSnapshot.fireHotspotMinRedBlueDiff));
     }
     if (typeof sharedSnapshot.fireHotspotMinBrightness === 'number') {
-      setFireHotspotMinBrightness(Math.max(0, Math.min(255, sharedSnapshot.fireHotspotMinBrightness)));
+      setFireHotspotMinBrightness(clampAdjustment('fireHotspotMinBrightness', sharedSnapshot.fireHotspotMinBrightness));
     }
     if (typeof sharedSnapshot.autoReduceVisAtNight === 'boolean') {
       setAutoReduceVisAtNight(sharedSnapshot.autoReduceVisAtNight);
@@ -638,28 +640,28 @@ export default function DualMapViewer() {
       setHdEnhanceEnabled(sharedSnapshot.hdEnhanceEnabled);
     }
     if (typeof sharedSnapshot.hdEnhanceStrength === 'number') {
-      setHdEnhanceStrength(Math.max(0, Math.min(1, sharedSnapshot.hdEnhanceStrength)));
+      setHdEnhanceStrength(clampAdjustment('hdEnhanceStrength', sharedSnapshot.hdEnhanceStrength));
     }
     if (typeof sharedSnapshot.hdEnhanceSharpen === 'number') {
-      setHdEnhanceSharpen(Math.max(0, Math.min(1, sharedSnapshot.hdEnhanceSharpen)));
+      setHdEnhanceSharpen(clampAdjustment('hdEnhanceSharpen', sharedSnapshot.hdEnhanceSharpen));
     }
     if (typeof sharedSnapshot.hdEnhanceRadius === 'number') {
-      setHdEnhanceRadius(Math.max(0.5, Math.min(3, sharedSnapshot.hdEnhanceRadius)));
+      setHdEnhanceRadius(clampAdjustment('hdEnhanceRadius', sharedSnapshot.hdEnhanceRadius));
     }
     if (typeof sharedSnapshot.hdEnhanceLocalContrast === 'number') {
-      setHdEnhanceLocalContrast(Math.max(0, Math.min(1, sharedSnapshot.hdEnhanceLocalContrast)));
+      setHdEnhanceLocalContrast(clampAdjustment('hdEnhanceLocalContrast', sharedSnapshot.hdEnhanceLocalContrast));
     }
     if (typeof sharedSnapshot.hdEnhanceHighlightProtection === 'number') {
-      setHdEnhanceHighlightProtection(Math.max(0, Math.min(1, sharedSnapshot.hdEnhanceHighlightProtection)));
+      setHdEnhanceHighlightProtection(clampAdjustment('hdEnhanceHighlightProtection', sharedSnapshot.hdEnhanceHighlightProtection));
     }
     if (typeof sharedSnapshot.hdEnhanceSaturationAdjust === 'number') {
-      setHdEnhanceSaturationAdjust(Math.max(-20, Math.min(30, sharedSnapshot.hdEnhanceSaturationAdjust)));
+      setHdEnhanceSaturationAdjust(clampAdjustment('hdEnhanceSaturationAdjust', sharedSnapshot.hdEnhanceSaturationAdjust));
     }
     if (typeof sharedSnapshot.hdEnhanceNoiseReduction === 'number') {
-      setHdEnhanceNoiseReduction(Math.max(0, Math.min(1, sharedSnapshot.hdEnhanceNoiseReduction)));
+      setHdEnhanceNoiseReduction(clampAdjustment('hdEnhanceNoiseReduction', sharedSnapshot.hdEnhanceNoiseReduction));
     }
     if (typeof sharedSnapshot.hdEnhanceShadowProtection === 'number') {
-      setHdEnhanceShadowProtection(Math.max(0, Math.min(1, sharedSnapshot.hdEnhanceShadowProtection)));
+      setHdEnhanceShadowProtection(clampAdjustment('hdEnhanceShadowProtection', sharedSnapshot.hdEnhanceShadowProtection));
     }
     if (
       sharedSnapshot.hdEnhancePreset === 'natural'
@@ -1084,6 +1086,8 @@ export default function DualMapViewer() {
 
     if (newTime > maxTime) {
       setCurrentTime(latestAvailableTime);
+    } else if (newTimeStr < ARCHIVE_START) {
+      setCurrentTime(ARCHIVE_START);
     } else {
       setCurrentTime(newTimeStr);
     }
@@ -1925,7 +1929,11 @@ export default function DualMapViewer() {
       });
     } catch (err) {
       console.error('Export failed:', err);
-      alert(isWmsCorsBlocked(err) ? t('exportCorsBlocked') : t('exportFailedAlert'));
+      const isTimeUnavailable = err instanceof Error && err.message === WMS_TIME_UNAVAILABLE;
+      alert(
+        isWmsCorsBlocked(err) ? t('exportCorsBlocked')
+          : isTimeUnavailable ? t('exportTimeUnavailable') : t('exportFailedAlert'),
+      );
     } finally {
       setIsExporting(false);
     }
@@ -2037,6 +2045,9 @@ export default function DualMapViewer() {
       const tag = target?.tagName?.toLowerCase() ?? '';
       const isEditable = target?.isContentEditable || tag === 'input' || tag === 'textarea' || tag === 'select';
       if (isEditable) return;
+      // Cmd/Ctrl/Alt combinations belong to the browser: Cmd+R used to reset every adjustment
+      // instead of reloading the page.
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
 
       const key = event.key;
       const lowerKey = key.toLowerCase();
@@ -2131,7 +2142,7 @@ export default function DualMapViewer() {
       }`}
       style={dynamicTileStyleVars}
     >
-      <div className={`min-h-16 flex flex-wrap items-center justify-between px-3 py-2 sm:px-6 border-b shadow-sm z-10 shrink-0 gap-2 sm:gap-3 ${
+      <header className={`min-h-16 flex flex-wrap items-center justify-between px-3 py-2 sm:px-6 border-b shadow-sm z-10 shrink-0 gap-2 sm:gap-3 ${
         themedClass(resolvedTheme === 'light', 'bg-slate-50 border-slate-200', 'bg-[#111] border-white/10')
       }`}>
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -2282,6 +2293,8 @@ export default function DualMapViewer() {
           <button
             onClick={() => openExportModal()}
             disabled={isExporting}
+            // The text below is hidden on phones, which left the button without a name there.
+            aria-label={isExporting ? `${t('generating')} ${downloadProgress}%` : t('export')}
             className={`flex items-center justify-center gap-2 w-11 h-11 sm:w-auto sm:h-auto sm:px-4 sm:py-2 rounded-md font-medium text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0 ${
               resolvedTheme === 'light'
                 ? 'bg-slate-900 text-white hover:bg-slate-700'
@@ -2294,10 +2307,10 @@ export default function DualMapViewer() {
             </span>
           </button>
         </div>
-      </div>
+      </header>
 
       {/* Maps Layout */}
-      <div className="flex-1 w-full min-h-0 relative z-0">
+      <main className="flex-1 w-full min-h-0 relative z-0">
         <div className="w-full h-full relative z-0">
           <div className="absolute top-4 left-4 right-4 z-[400] flex flex-col gap-2 pointer-events-none">
           <div className="flex flex-wrap items-start gap-2">
@@ -2502,7 +2515,7 @@ export default function DualMapViewer() {
             </div>
           )}
         </div>
-      </div>
+      </main>
 
       <HelpModal helpRef={helpRef} isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} t={t} theme={resolvedTheme} />
       <InfoModal infoRef={infoRef} isOpen={isInfoOpen} onClose={() => setIsInfoOpen(false)} t={t} theme={resolvedTheme} />
@@ -2520,6 +2533,13 @@ export default function DualMapViewer() {
         theme={resolvedTheme}
         themeMode={themeMode}
       />
+
+      {/* Live region: it has to exist before its text changes to be announced. States only, not the
+          percentages, which would be read out continuously. */}
+      <div role="status" className="sr-only">
+        {shareToastMessage
+          ?? (isExporting ? t('generating') : isMapLoading && !isBackgroundRefresh ? t('loadingTiles') : '')}
+      </div>
 
       {shareToastMessage && (
         <div className={`fixed left-1/2 -translate-x-1/2 top-20 sm:top-24 z-[610] pointer-events-none px-4 py-2 text-xs rounded-md border shadow-xl backdrop-blur-md ${

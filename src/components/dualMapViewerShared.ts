@@ -103,9 +103,38 @@ export const DEFAULT_ACTIVE_LAYERS: ActiveLayers = {
   ir: false,
 };
 
-export function sanitizeActiveLayers(input: ActiveLayers): ActiveLayers {
-  if (input.rgb || input.vis || input.ir) return input;
-  return { ...DEFAULT_ACTIVE_LAYERS };
+/** Takes `unknown` because its inputs are: a share link or a storage entry holding `null` used to
+ * throw here, on every reload. */
+export function sanitizeActiveLayers(input: unknown): ActiveLayers {
+  const layers = (input && typeof input === 'object' ? input : {}) as Partial<Record<keyof ActiveLayers, unknown>>;
+  const result = { rgb: layers.rgb === true, vis: layers.vis === true, ir: layers.ir === true };
+  return result.rgb || result.vis || result.ir ? result : { ...DEFAULT_ACTIVE_LAYERS };
+}
+
+/** Accepted range of every numeric adjustment, whether it comes from a share link or from storage. */
+export const ADJUSTMENT_LIMITS = {
+  fireHotspotMinBrightness: [0, 255],
+  fireHotspotMinRedBlueDiff: [0, 255],
+  fireHotspotOpacity: [0.1, 1],
+  hdEnhanceHighlightProtection: [0, 1],
+  hdEnhanceLocalContrast: [0, 1],
+  hdEnhanceNoiseReduction: [0, 1],
+  hdEnhanceRadius: [0.5, 3],
+  hdEnhanceSaturationAdjust: [-20, 30],
+  hdEnhanceShadowProtection: [0, 1],
+  hdEnhanceSharpen: [0, 1],
+  hdEnhanceStrength: [0, 1],
+  rgbHdOpacity: [0.1, 1],
+  rgbSaturation: [0.5, 2],
+  sandwichOpacity: [0.1, 1],
+  visBrightness: [0.6, 1.8],
+  visContrast: [0.6, 2],
+} as const satisfies Partial<Record<keyof typeof STORAGE_KEYS, readonly [number, number]>>;
+export type AdjustmentName = keyof typeof ADJUSTMENT_LIMITS;
+
+export function clampAdjustment(name: AdjustmentName, value: number): number {
+  const [min, max] = ADJUSTMENT_LIMITS[name];
+  return Math.max(min, Math.min(max, value));
 }
 
 /**
@@ -256,20 +285,25 @@ export function safeSetLocalStorage(key: string, value: string) {
 const UTC_MINUTE_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 const UTC_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
+/** First slot every base layer has an image for: `rgb_truecolour` is the last of the three to start
+ * (2024-09-23 02:00 in the WMS capabilities). Anything earlier is an empty map. */
+export const ARCHIVE_START = '2024-09-23T02:00';
+export const ARCHIVE_START_DATE = ARCHIVE_START.slice(0, 10);
+
 export function sanitizeUtcMinuteValue(value: unknown): string | null {
   if (typeof value !== 'string' || !UTC_MINUTE_PATTERN.test(value)) return null;
   const parsed = new Date(`${value}Z`);
   if (Number.isNaN(parsed.getTime())) return null;
   // Round-trip so values the pattern allows but that are not real instants (2026-02-31T25:99,
   // which Date silently rolls over into another day) are rejected rather than quietly shifted.
-  return parsed.toISOString().slice(0, 16) === value ? value : null;
+  return parsed.toISOString().slice(0, 16) === value && value >= ARCHIVE_START ? value : null;
 }
 
 export function sanitizeUtcDateValue(value: unknown): string | null {
   if (typeof value !== 'string' || !UTC_DATE_PATTERN.test(value)) return null;
   const parsed = new Date(`${value}T00:00Z`);
   if (Number.isNaN(parsed.getTime())) return null;
-  return parsed.toISOString().slice(0, 10) === value ? value : null;
+  return parsed.toISOString().slice(0, 10) === value && value >= ARCHIVE_START_DATE ? value : null;
 }
 
 export function sanitizeMapOptions(value: unknown, defaults: MapOptions): MapOptions {

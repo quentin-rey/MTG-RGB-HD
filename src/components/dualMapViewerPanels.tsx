@@ -4,6 +4,7 @@ import { ArrowLeftRight, Bug, CircleHelp, Clock, Download, Film, History, Info, 
 
 import {
   type ActiveLayers,
+  ARCHIVE_START_DATE,
   getExportFileBaseName,
   getExportLabel,
   getSinglePanelTitle,
@@ -90,6 +91,43 @@ type TimeDockProps = {
   onPlaybackToggle: () => void;
   onTimeChange: (newTime: string) => void;
 };
+
+/**
+ * Date input bounded to the archive. Typing a year goes through 0002, 0020 and 0202: those are kept
+ * as a local draft instead of being committed, which would load an empty map at each keystroke, and
+ * dropped if the field is left there.
+ */
+function DateField(props: {
+  className: string;
+  label: string;
+  max: string;
+  onCommit: (date: string) => void;
+  value: string;
+}) {
+  const { className, label, max, onCommit, value } = props;
+  const [draft, setDraft] = useState<string | null>(null);
+
+  return (
+    <input
+      type="date"
+      min={ARCHIVE_START_DATE}
+      max={max}
+      value={draft ?? value}
+      onChange={(event) => {
+        const next = event.target.value;
+        if (next >= ARCHIVE_START_DATE && next <= max) {
+          setDraft(null);
+          onCommit(next);
+        } else if (next) {
+          setDraft(next);
+        }
+      }}
+      onBlur={() => setDraft(null)}
+      aria-label={label}
+      className={className}
+    />
+  );
+}
 
 /** Compact "2 h 30" / "40 min" gap between the viewed time and the latest available one. Both are
  *  `YYYY-MM-DDTHH:MM` UTC strings, hence the explicit 'Z'. */
@@ -357,10 +395,10 @@ export function TimeDock(props: TimeDockProps) {
   const [scrubMinutes, setScrubMinutes] = useState<number | null>(null);
 
   const updateTimeFromTotalMinutes = (nextTotalMinutes: number) => {
-    const normalized = Math.max(0, Math.min(23 * 60 + 50, Math.round(nextTotalMinutes / 10) * 10));
-    const nextHour = String(Math.floor(normalized / 60)).padStart(2, '0');
-    const nextMinute = String(normalized % 60).padStart(2, '0');
-    onTimeChange(`${datePart}T${nextHour}:${nextMinute}`);
+    // Minutes counted from midnight of the viewed day, and free to leave it: stepping back from
+    // 00:00 lands on 23:50 the day before.
+    const normalized = Math.round(nextTotalMinutes / 10) * 10;
+    onTimeChange(new Date(Date.parse(`${datePart}T00:00Z`) + normalized * 60000).toISOString().slice(0, 16));
   };
 
   // The pending value lives in a ref as well as in state: `pointerup` and `lostpointercapture`
@@ -407,6 +445,8 @@ export function TimeDock(props: TimeDockProps) {
   useEffect(() => {
     const handleKeydown = (event: KeyboardEvent) => {
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      // Alt+Left/Right is the browser's back/forward.
+      if (event.altKey) return;
 
       const target = event.target as HTMLElement | null;
       const targetTag = target?.tagName?.toLowerCase() ?? '';
@@ -520,11 +560,11 @@ export function TimeDock(props: TimeDockProps) {
 
             {playbackPreset === 'custom' && (
               <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2">
-                <input
-                  type="date"
+                <DateField
                   max={latestAvailableDatePart}
                   value={playbackCustomDate}
-                  onChange={(e) => { if (e.target.value) onPlaybackCustomDateChange(e.target.value); }}
+                  onCommit={onPlaybackCustomDateChange}
+                  label={t('animationDate')}
                   className={`sm:w-[9.5rem] w-full border rounded-md px-2 py-1 text-[11px] outline-none focus:border-blue-500 cursor-pointer ${
                     isLight
                       ? 'bg-white border-slate-300 text-slate-900'
@@ -893,13 +933,11 @@ export function TimeDock(props: TimeDockProps) {
         )}
 
         <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
-          <input
-            type="date"
+          <DateField
             max={latestAvailableTime.split('T')[0]}
             value={datePart}
-            onChange={(e) => {
-              if (e.target.value) onTimeChange(`${e.target.value}T${timePart}`);
-            }}
+            onCommit={(date) => onTimeChange(`${date}T${timePart}`)}
+            label={t('dateLabel')}
             className={`sm:w-[10rem] w-full border rounded-md px-2 py-1.5 text-[11px] sm:text-xs outline-none focus:border-blue-500 cursor-pointer ${
               isLight
                 ? 'bg-slate-100 border-slate-300 text-slate-900'
@@ -914,6 +952,8 @@ export function TimeDock(props: TimeDockProps) {
               max={23 * 60 + 50}
               step={10}
               value={displayedMinutes}
+              aria-label={t('timeSliderAria')}
+              aria-valuetext={`${datePart} ${displayedHour}:${displayedMinute} UTC`}
               onPointerDown={beginScrub}
               onChange={(e) => {
                 const next = Number(e.target.value);
@@ -1229,6 +1269,7 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                   </div>
                   <input
                     type="range"
+                    aria-label={t('boundariesOpacity')}
                     min="0"
                     max="1"
                     step="0.05"
@@ -1262,6 +1303,7 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                   </div>
                   <input
                     type="range"
+                    aria-label={t('cityDensity')}
                     min="0.25"
                     max="3"
                     step="0.25"
@@ -1281,6 +1323,7 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                 </div>
                 <input
                   type="range"
+                  aria-label={t('visContrastClouds')}
                   min="0.6"
                   max="2.0"
                   step="0.05"
@@ -1299,6 +1342,7 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                 </div>
                 <input
                   type="range"
+                  aria-label={t('visBrightnessClouds')}
                   min="0.6"
                   max="1.8"
                   step="0.05"
@@ -1318,6 +1362,7 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                   </div>
                   <input
                     type="range"
+                    aria-label={t('rgbSaturationColors')}
                     min="0.5"
                     max="2.0"
                     step="0.05"
@@ -1335,6 +1380,7 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                     </div>
                     <input
                       type="range"
+                      aria-label={t('visContributionOnRgb')}
                       min="0.1"
                       max="1.0"
                       step="0.05"
@@ -1375,6 +1421,7 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                             <span className={themedClass(isLight, 'text-slate-500', 'text-slate-400')}>{t('hdEnhancementPreset')}</span>
                           </div>
                           <select
+                            aria-label={t('hdEnhancementPreset')}
                             value={hdEnhancePreset}
                             onChange={(e) => onHdEnhancePresetChange(e.target.value as 'natural' | 'balanced' | 'punchy' | 'analyze' | 'custom')}
                             className={`w-full border rounded-md px-3 py-1.5 text-xs outline-none focus:border-blue-500 cursor-pointer ${
@@ -1394,7 +1441,7 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                             <span className={themedClass(isLight, 'text-slate-500', 'text-slate-400')}>{t('hdEnhancementIntensity')}</span>
                             <span className={`font-mono ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{Math.round(hdEnhanceStrength * 100)}%</span>
                           </div>
-                          <input type="range" min="0" max="1" step="0.05" value={hdEnhanceStrength} onChange={(e) => onHdEnhanceStrengthChange(parseFloat(e.target.value))} className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-blue-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`} />
+                          <input type="range" aria-label={t('hdEnhancementIntensity')} min="0" max="1" step="0.05" value={hdEnhanceStrength} onChange={(e) => onHdEnhanceStrengthChange(parseFloat(e.target.value))} className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-blue-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`} />
                         </div>
 
                         <div>
@@ -1402,7 +1449,7 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                             <span className={themedClass(isLight, 'text-slate-500', 'text-slate-400')}>{t('hdEnhancementSharpen')}</span>
                             <span className={`font-mono ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{Math.round(hdEnhanceSharpen * 100)}%</span>
                           </div>
-                          <input type="range" min="0" max="1" step="0.05" value={hdEnhanceSharpen} onChange={(e) => onHdEnhanceSharpenChange(parseFloat(e.target.value))} className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-blue-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`} />
+                          <input type="range" aria-label={t('hdEnhancementSharpen')} min="0" max="1" step="0.05" value={hdEnhanceSharpen} onChange={(e) => onHdEnhanceSharpenChange(parseFloat(e.target.value))} className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-blue-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`} />
                         </div>
 
                         <div>
@@ -1410,7 +1457,7 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                             <span className={themedClass(isLight, 'text-slate-500', 'text-slate-400')}>{t('hdEnhancementRadius')}</span>
                             <span className={`font-mono ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{hdEnhanceRadius.toFixed(2)} px</span>
                           </div>
-                          <input type="range" min="0.5" max="3" step="0.1" value={hdEnhanceRadius} onChange={(e) => onHdEnhanceRadiusChange(parseFloat(e.target.value))} className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-blue-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`} />
+                          <input type="range" aria-label={t('hdEnhancementRadius')} min="0.5" max="3" step="0.1" value={hdEnhanceRadius} onChange={(e) => onHdEnhanceRadiusChange(parseFloat(e.target.value))} className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-blue-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`} />
                         </div>
 
                         <div>
@@ -1418,7 +1465,7 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                             <span className={themedClass(isLight, 'text-slate-500', 'text-slate-400')}>{t('hdEnhancementLocalContrast')}</span>
                             <span className={`font-mono ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{Math.round(hdEnhanceLocalContrast * 100)}%</span>
                           </div>
-                          <input type="range" min="0" max="1" step="0.05" value={hdEnhanceLocalContrast} onChange={(e) => onHdEnhanceLocalContrastChange(parseFloat(e.target.value))} className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-blue-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`} />
+                          <input type="range" aria-label={t('hdEnhancementLocalContrast')} min="0" max="1" step="0.05" value={hdEnhanceLocalContrast} onChange={(e) => onHdEnhanceLocalContrastChange(parseFloat(e.target.value))} className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-blue-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`} />
                         </div>
 
                         <div>
@@ -1426,7 +1473,7 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                             <span className={themedClass(isLight, 'text-slate-500', 'text-slate-400')}>{t('hdEnhancementHighlightProtection')}</span>
                             <span className={`font-mono ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{Math.round(hdEnhanceHighlightProtection * 100)}%</span>
                           </div>
-                          <input type="range" min="0" max="1" step="0.05" value={hdEnhanceHighlightProtection} onChange={(e) => onHdEnhanceHighlightProtectionChange(parseFloat(e.target.value))} className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-blue-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`} />
+                          <input type="range" aria-label={t('hdEnhancementHighlightProtection')} min="0" max="1" step="0.05" value={hdEnhanceHighlightProtection} onChange={(e) => onHdEnhanceHighlightProtectionChange(parseFloat(e.target.value))} className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-blue-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`} />
                         </div>
 
                         <div>
@@ -1434,7 +1481,7 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                             <span className={themedClass(isLight, 'text-slate-500', 'text-slate-400')}>{t('hdEnhancementSaturationAdjust')}</span>
                             <span className={`font-mono ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{hdEnhanceSaturationAdjust >= 0 ? `+${Math.round(hdEnhanceSaturationAdjust)}` : Math.round(hdEnhanceSaturationAdjust)}%</span>
                           </div>
-                          <input type="range" min="-20" max="30" step="1" value={hdEnhanceSaturationAdjust} onChange={(e) => onHdEnhanceSaturationAdjustChange(parseFloat(e.target.value))} className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-blue-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`} />
+                          <input type="range" aria-label={t('hdEnhancementSaturationAdjust')} min="-20" max="30" step="1" value={hdEnhanceSaturationAdjust} onChange={(e) => onHdEnhanceSaturationAdjustChange(parseFloat(e.target.value))} className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-blue-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`} />
                         </div>
 
                         <div className={`pt-1 border-t ${themedClass(isLight, 'border-slate-200', 'border-white/10')}`}>
@@ -1446,7 +1493,7 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                                 <span className={themedClass(isLight, 'text-slate-500', 'text-slate-400')}>{t('hdEnhancementNoiseReduction')}</span>
                                 <span className={`font-mono ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{Math.round(hdEnhanceNoiseReduction * 100)}%</span>
                               </div>
-                              <input type="range" min="0" max="1" step="0.05" value={hdEnhanceNoiseReduction} onChange={(e) => onHdEnhanceNoiseReductionChange(parseFloat(e.target.value))} className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-blue-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`} />
+                              <input type="range" aria-label={t('hdEnhancementNoiseReduction')} min="0" max="1" step="0.05" value={hdEnhanceNoiseReduction} onChange={(e) => onHdEnhanceNoiseReductionChange(parseFloat(e.target.value))} className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-blue-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`} />
                             </div>
 
                             <div>
@@ -1454,7 +1501,7 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                                 <span className={themedClass(isLight, 'text-slate-500', 'text-slate-400')}>{t('hdEnhancementShadowProtection')}</span>
                                 <span className={`font-mono ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{Math.round(hdEnhanceShadowProtection * 100)}%</span>
                               </div>
-                              <input type="range" min="0" max="1" step="0.05" value={hdEnhanceShadowProtection} onChange={(e) => onHdEnhanceShadowProtectionChange(parseFloat(e.target.value))} className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-blue-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`} />
+                              <input type="range" aria-label={t('hdEnhancementShadowProtection')} min="0" max="1" step="0.05" value={hdEnhanceShadowProtection} onChange={(e) => onHdEnhanceShadowProtectionChange(parseFloat(e.target.value))} className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-blue-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`} />
                             </div>
                           </div>
                         </div>
@@ -1476,6 +1523,7 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                       </div>
                       <input
                         type="range"
+                        aria-label={t('visContributionOnRgbIr')}
                         min="0.1"
                         max="1.0"
                         step="0.05"
@@ -1491,6 +1539,7 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                       <span className={themedClass(isLight, 'text-slate-500', 'text-slate-400')}>{t('irStyle')}</span>
                     </div>
                     <select
+                      aria-label={t('irStyle')}
                       value={irStyle}
                       onChange={(e) => onIrStyleChange(e.target.value as IrStyle)}
                       className={`w-full border rounded-md px-3 py-2 text-sm outline-none focus:border-blue-500 cursor-pointer ${
@@ -1511,6 +1560,7 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                       </div>
                       <input
                         type="range"
+                        aria-label={t('irSandwichIntensity')}
                         min="0.1"
                         max="1.0"
                         step="0.05"
@@ -1638,6 +1688,7 @@ export function FireHotspotPanel(props: FireHotspotPanelProps) {
                   </div>
                   <input
                     type="range"
+                    aria-label={t('fireHotspotOpacity')}
                     min="0.1"
                     max="1.0"
                     step="0.05"
@@ -1654,6 +1705,7 @@ export function FireHotspotPanel(props: FireHotspotPanelProps) {
                   </div>
                   <input
                     type="range"
+                    aria-label={t('fireHotspotMinRedBlueDiff')}
                     min="10"
                     max="150"
                     step="5"
@@ -1670,6 +1722,7 @@ export function FireHotspotPanel(props: FireHotspotPanelProps) {
                   </div>
                   <input
                     type="range"
+                    aria-label={t('fireHotspotMinBrightness')}
                     min="60"
                     max="255"
                     step="5"
@@ -1708,7 +1761,7 @@ export function InfoModal(props: InfoModalProps) {
         themedClass(isLight, 'bg-white border-slate-300', 'bg-[#1a1a1a] border-white/10')
       }`}>
         <div className="shrink-0 flex items-center justify-between px-6 pt-6 pb-4">
-          <h3 className={`text-lg font-medium ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('aboutTitle')}</h3>
+          <h2 className={`text-lg font-medium ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('aboutTitle')}</h2>
           <button
             onClick={onClose}
             aria-label={t('close')}
@@ -1722,7 +1775,7 @@ export function InfoModal(props: InfoModalProps) {
 
         <div className={`ui-scrollbar overflow-y-auto flex-1 min-h-0 px-6 space-y-4 text-sm leading-relaxed ${themedClass(isLight, 'text-slate-700', 'text-slate-300')}`}>
           <section className={`rounded-lg border p-3 ${themedClass(isLight, 'border-slate-200 bg-slate-50', 'border-white/10 bg-black/20')}`}>
-            <h4 className={`text-sm font-semibold mb-2 ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('infoGoalTitle')}</h4>
+            <h3 className={`text-sm font-semibold mb-2 ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('infoGoalTitle')}</h3>
             <p className="text-xs">{t('infoModalParagraph1')}</p>
             <p className="text-xs mt-1.5">{t('infoModalParagraph2')}</p>
           </section>
@@ -1731,7 +1784,7 @@ export function InfoModal(props: InfoModalProps) {
               this section was invisible: features with no keyboard shortcut (auto-update, the
               freshness cue) had no in-app explanation beyond their button tooltip. */}
           <section className={`rounded-lg border p-3 ${themedClass(isLight, 'border-slate-200 bg-slate-50', 'border-white/10 bg-black/20')}`}>
-            <h4 className={`text-sm font-semibold mb-2 ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('infoFeaturesTitle')}</h4>
+            <h3 className={`text-sm font-semibold mb-2 ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('infoFeaturesTitle')}</h3>
             <ul className="text-xs space-y-1 list-disc pl-4">
               <li>{t('infoFeatureAutoUpdate')}</li>
               <li>{t('infoFeatureFreshness')}</li>
@@ -1743,7 +1796,7 @@ export function InfoModal(props: InfoModalProps) {
           </section>
 
           <section className={`rounded-lg border p-3 ${themedClass(isLight, 'border-slate-200 bg-slate-50', 'border-white/10 bg-black/20')}`}>
-            <h4 className={`text-sm font-semibold mb-2 ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('infoLayersTitle')}</h4>
+            <h3 className={`text-sm font-semibold mb-2 ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('infoLayersTitle')}</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
               <article className={`rounded-md border p-2 ${themedClass(isLight, 'border-slate-200 bg-white/70', 'border-white/10 bg-black/20')}`}>
                 <div className={`font-semibold mb-1 ${themedClass(isLight, 'text-slate-900', 'text-slate-100')}`}>RGB True Color</div>
@@ -1765,12 +1818,12 @@ export function InfoModal(props: InfoModalProps) {
           </section>
 
           <section className={`rounded-lg border p-3 ${themedClass(isLight, 'border-slate-200 bg-slate-50', 'border-white/10 bg-black/20')}`}>
-            <h4 className={`text-sm font-semibold mb-2 ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('infoHdAlgoTitle')}</h4>
+            <h3 className={`text-sm font-semibold mb-2 ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('infoHdAlgoTitle')}</h3>
             <p className="text-xs">{t('infoHdAlgoDesc')}</p>
           </section>
 
           <section className={`rounded-lg border p-3 ${themedClass(isLight, 'border-slate-200 bg-slate-50', 'border-white/10 bg-black/20')}`}>
-            <h4 className={`text-sm font-semibold mb-2 ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('infoDataSourcesTitle')}</h4>
+            <h3 className={`text-sm font-semibold mb-2 ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('infoDataSourcesTitle')}</h3>
             <p className="text-xs">
               {t('eumetsatImagery')}{' '}
               <a href="https://www.eumetsat.int/" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">EUMETSAT / Meteosat Third Generation (MTG)</a>.
@@ -1967,7 +2020,7 @@ export function ExportModal(props: ExportModalProps) {
         themedClass(isLight, 'bg-white border-slate-300', 'bg-[#1a1a1a] border-white/10')
       }`}>
         <div className="shrink-0 flex items-center justify-between px-6 pt-6 pb-4">
-          <h3 className={`text-lg font-medium ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('exportModalTitle')}</h3>
+          <h2 className={`text-lg font-medium ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('exportModalTitle')}</h2>
           <button
             onClick={onClose}
             className={`p-1 rounded-md transition-colors ${
@@ -2021,8 +2074,9 @@ export function ExportModal(props: ExportModalProps) {
 
             <div className="mt-4 grid grid-cols-2 gap-3">
               <div>
-                <label className={`block text-xs font-medium mb-1 ${themedClass(isLight, 'text-slate-600', 'text-slate-300')}`}>{t('downloadFormatLabel')}</label>
+                <label htmlFor="export-format" className={`block text-xs font-medium mb-1 ${themedClass(isLight, 'text-slate-600', 'text-slate-300')}`}>{t('downloadFormatLabel')}</label>
                 <select
+                  id="export-format"
                   value={exportFormat}
                   disabled={isExporting}
                   onChange={(event) => onExportFormatChange(event.target.value as 'png' | 'jpeg')}
@@ -2035,8 +2089,9 @@ export function ExportModal(props: ExportModalProps) {
                 </select>
               </div>
               <div>
-                <label className={`block text-xs font-medium mb-1 ${themedClass(isLight, 'text-slate-600', 'text-slate-300')}`}>{t('downloadResolutionLabel')}</label>
+                <label htmlFor="export-resolution" className={`block text-xs font-medium mb-1 ${themedClass(isLight, 'text-slate-600', 'text-slate-300')}`}>{t('downloadResolutionLabel')}</label>
                 <select
+                  id="export-resolution"
                   value={exportResolution}
                   disabled={isExporting}
                   onChange={(event) => onExportResolutionChange(parseInt(event.target.value, 10) as 1920 | 2560 | 4096)}
@@ -2209,7 +2264,7 @@ export function HeaderOverflowMenu(props: HeaderOverflowMenuProps) {
         themedClass(isLight, 'bg-white border-slate-300', 'bg-[#1a1a1a] border-white/10')
       }`}>
         <div className="flex items-center justify-between mb-4">
-          <h3 className={`text-lg font-medium ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('moreOptionsTitle')}</h3>
+          <h2 className={`text-lg font-medium ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('moreOptionsTitle')}</h2>
           <button
             onClick={onClose}
             aria-label={t('close')}
@@ -2312,7 +2367,7 @@ export function HelpModal(props: HelpModalProps) {
         themedClass(isLight, 'bg-white border-slate-300', 'bg-[#1a1a1a] border-white/10')
       }`}>
         <div className="shrink-0 flex items-center justify-between px-6 pt-6 pb-4">
-          <h3 className={`text-lg font-medium ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('helpTitle')}</h3>
+          <h2 className={`text-lg font-medium ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('helpTitle')}</h2>
           <button
             onClick={onClose}
             aria-label={t('close')}
@@ -2355,7 +2410,7 @@ export function HelpModal(props: HelpModalProps) {
             },
           ].map((group) => (
             <section key={group.title} className={`rounded-lg border p-3 ${themedClass(isLight, 'border-slate-200 bg-slate-50', 'border-white/10 bg-black/20')}`}>
-              <h4 className={`text-xs font-semibold uppercase tracking-wide mb-2 ${themedClass(isLight, 'text-slate-600', 'text-slate-300')}`}>{group.title}</h4>
+              <h3 className={`text-xs font-semibold uppercase tracking-wide mb-2 ${themedClass(isLight, 'text-slate-600', 'text-slate-300')}`}>{group.title}</h3>
               <div className="space-y-2">
                 {group.rows.map((row) => (
                   <div key={`${group.title}-${row.action}`} className="flex items-center justify-between gap-3 text-xs">
@@ -2603,6 +2658,7 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
       }`}>
         <button
           onClick={() => toggleLayer('rgb')}
+          aria-pressed={activeLayers.rgb}
           className={`px-2.5 py-1.5 rounded text-[11px] sm:text-xs font-medium transition-colors ${
             activeLayers.rgb
               ? 'bg-blue-500 text-white'
@@ -2616,6 +2672,7 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
         </button>
         <button
           onClick={() => toggleLayer('vis')}
+          aria-pressed={activeLayers.vis}
           className={`px-2.5 py-1.5 rounded text-[11px] sm:text-xs font-medium transition-colors ${
             activeLayers.vis
               ? 'bg-blue-500 text-white'
@@ -2629,6 +2686,7 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
         </button>
         <button
           onClick={() => toggleLayer('ir')}
+          aria-pressed={activeLayers.ir}
           className={`px-2.5 py-1.5 rounded text-[11px] sm:text-xs font-medium transition-colors ${
             activeLayers.ir
               ? 'bg-blue-500 text-white'
