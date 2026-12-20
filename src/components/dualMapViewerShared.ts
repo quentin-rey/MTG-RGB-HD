@@ -172,6 +172,22 @@ export function getAvailableExportKindsFromLayers(layers: ActiveLayers): ExportK
   return kinds;
 }
 
+/**
+ * The kinds ticked when the export window opens. By day, every kind the layers allow. At night
+ * every kind but IR is rendered as the raw IR stand-in, so a pack of all of them is the same
+ * picture several times over: tick only the one the map is showing, the composite of the active
+ * layers. RGB+IR has no composite kind, and its IR file is the real IR rather than a stand-in.
+ */
+export function getDefaultExportKinds(layers: ActiveLayers, isNightIrFallbackActive: boolean): ExportKind[] {
+  const kinds = getAvailableExportKindsFromLayers(layers);
+  if (!isNightIrFallbackActive || kinds.length <= 1) return kinds;
+  const composite = kinds.find((kind) => {
+    const kindLayers = getExportKindLayers(kind);
+    return kindLayers.rgb === layers.rgb && kindLayers.vis === layers.vis && kindLayers.ir === layers.ir;
+  });
+  return [composite ?? 'ir'];
+}
+
 /** The layer set an export kind is made of — the inverse of `getAvailableExportKindsFromLayers`. */
 export function getExportKindLayers(kind: ExportKind): ActiveLayers {
   return {
