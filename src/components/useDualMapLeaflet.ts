@@ -24,6 +24,14 @@ import {
   type MapOptions,
 } from './dualMapViewerShared';
 
+/**
+ * A canvas layer that can say which WMS images its tile needs for a given time, so a time change
+ * can fetch them ahead together with the base layer's.
+ */
+type CanvasLayerWithUrls = L.GridLayer & {
+  tileUrlsAt?: (map: L.Map, coords: L.Coords, isoTime: string) => string[];
+};
+
 type CanvasTileWork = {
   /** Set once Leaflet has discarded the tile, so async work started for it can stop early. */
   __abandoned?: boolean;
@@ -146,6 +154,11 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
   // Latest-ref, written during render so that effects of the same pass already see the new time.
   // oxlint-disable-next-line react/refs
   currentTimeRef.current = currentTime;
+  // The time the map shows. It trails `currentTime` while the new imagery is prewarmed (the time
+  // effect below), and everything drawn follows it: the canvas layers, and the solar elevation that
+  // decides the blend. They used to follow `currentTime` and switched seconds before the base
+  // layer, fires of the new time over the previous frame (FCT-05 in the audit).
+  const [displayedTime, setDisplayedTime] = useState(currentTime);
 
   const tileRetryQueueRef = useRef<Array<{ element: RetriableTile; url: string }>>([]);
   const tileRetryInFlightRef = useRef(0);
@@ -208,7 +221,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     };
   }, [fireHotspotMinRedBlueDiff, fireHotspotMinBrightness]);
 
-  const solarElevation = getSolarElevation(new Date(currentTime + 'Z'), viewportCenter.lat, viewportCenter.lng);
+  const solarElevation = getSolarElevation(new Date(displayedTime + 'Z'), viewportCenter.lat, viewportCenter.lng);
   const {
     isHybridMode,
     isRgbIrMode,
@@ -693,6 +706,15 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     };
   };
 
+  /** The EPSG:3857 box of a 256 px tile, as the canvas layers ask the WMS for it. */
+  const tileBbox = (map: L.Map, coords: L.Coords) => {
+    const nwPoint = L.point(coords.x * 256, coords.y * 256);
+    const sePoint = nwPoint.add([256, 256]);
+    const nw3857 = L.CRS.EPSG3857.project(map.unproject(nwPoint, coords.z));
+    const se3857 = L.CRS.EPSG3857.project(map.unproject(sePoint, coords.z));
+    return `${nw3857.x},${se3857.y},${se3857.x},${nw3857.y}`;
+  };
+
   const buildWmsTileUrl = (layer: string, style: string, bbox: string, isoTime: string) => {
     return `${WMS_URL_DIRECT}?service=WMS&request=GetMap&layers=${encodeURIComponent(layer)}&styles=${encodeURIComponent(style)}&format=image/png&transparent=true&version=1.1.1&srs=EPSG:3857&bbox=${bbox}&width=256&height=256&time=${encodeURIComponent(isoTime)}`;
   };
@@ -776,14 +798,22 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     layer.on('tileabort', markCanvasTileAbandoned);
     layer.on('tileunload', markCanvasTileAbandoned);
 
+    const normalizedVisWeight = Math.max(0, Math.min(1, visMaskWeight));
+    const useVisMask = normalizedVisWeight > 0.01;
+    const useRgbMask = useRgbMaskInCloudDetection;
+    (layer as CanvasLayerWithUrls).tileUrlsAt = (map, coords, time) => {
+      const bbox = tileBbox(map, coords);
+      return [
+        useVisMask ? buildWmsTileUrl(LAYER_VIS, '', bbox, time) : null,
+        useRgbMask ? buildWmsTileUrl(LAYER_RGB, '', bbox, time) : null,
+        buildWmsTileUrl(LAYER_IR, nextIrStyle, bbox, time),
+      ].filter((url): url is string => url !== null);
+    };
+
     (layer as any).createTile = (coords: L.Coords, done: (error: Error | null, tile: HTMLCanvasElement) => void) => {
       const tile = document.createElement('canvas');
       tile.width = 256;
       tile.height = 256;
-
-      const normalizedVisWeight = Math.max(0, Math.min(1, visMaskWeight));
-      const useVisMask = normalizedVisWeight > 0.01;
-      const useRgbMask = useRgbMaskInCloudDetection;
 
       // Rounded to 10 buckets instead of 100: the mask weight drifts continuously with solar
       // elevation while panning, so a finer cache key would mint a near-duplicate entry for
@@ -816,13 +846,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
         return tile;
       }
 
-      const nwPoint = L.point(coords.x * 256, coords.y * 256);
-      const sePoint = nwPoint.add([256, 256]);
-      const nwLatLng = map.unproject(nwPoint, coords.z);
-      const seLatLng = map.unproject(sePoint, coords.z);
-      const nw3857 = L.CRS.EPSG3857.project(nwLatLng);
-      const se3857 = L.CRS.EPSG3857.project(seLatLng);
-      const bbox = `${nw3857.x},${se3857.y},${se3857.x},${nw3857.y}`;
+      const bbox = tileBbox(map, coords);
 
       const visMaskUrl = buildWmsTileUrl(LAYER_VIS, '', bbox, isoTime);
       const rgbMaskUrl = buildWmsTileUrl(LAYER_RGB, '', bbox, isoTime);
@@ -928,6 +952,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     } as any);
     layer.on('tileabort', markCanvasTileAbandoned);
     layer.on('tileunload', markCanvasTileAbandoned);
+    (layer as CanvasLayerWithUrls).tileUrlsAt = (map, coords, time) => [buildWmsTileUrl(LAYER_FIRETEMP, '', tileBbox(map, coords), time)];
 
     (layer as any).createTile = (coords: L.Coords, done: (error: Error | null, tile: HTMLCanvasElement) => void) => {
       const tile = document.createElement('canvas');
@@ -957,13 +982,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
         return tile;
       }
 
-      const nwPoint = L.point(coords.x * 256, coords.y * 256);
-      const sePoint = nwPoint.add([256, 256]);
-      const nwLatLng = map.unproject(nwPoint, coords.z);
-      const seLatLng = map.unproject(sePoint, coords.z);
-      const nw3857 = L.CRS.EPSG3857.project(nwLatLng);
-      const se3857 = L.CRS.EPSG3857.project(seLatLng);
-      const bbox = `${nw3857.x},${se3857.y},${se3857.x},${nw3857.y}`;
+      const bbox = tileBbox(map, coords);
 
       const fireUrl = buildWmsTileUrl(LAYER_FIRETEMP, '', bbox, isoTime);
 
@@ -1150,6 +1169,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
 
   const prewarmTilesForTime = (
     layers: L.TileLayer.WMS[],
+    canvasLayers: CanvasLayerWithUrls[],
     isoTime: string,
     onProgress: (done: number, total: number) => void,
   ) => {
@@ -1168,7 +1188,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     // The coordinates Leaflet is *currently* showing, rather than a range recomputed from the
     // pixel bounds: it has to be exactly the set Leaflet will ask for after the switch, or the
     // warm-up pays for tiles nobody wants while the ones that matter still arrive cold.
-    const urls: string[] = [];
+    const urls: Array<{ url: string; cors: boolean }> = [];
     for (const layer of layers) {
       const anyLayer = layer as any;
       if (!anyLayer.wmsParams || typeof anyLayer.getTileUrl !== 'function') continue;
@@ -1177,10 +1197,20 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
       try {
         for (const tile of Object.values(anyLayer._tiles ?? {}) as any[]) {
           if (!tile?.current || !tile.coords) continue;
-          urls.push(anyLayer.getTileUrl(tile.coords));
+          urls.push({ url: anyLayer.getTileUrl(tile.coords), cors: false });
         }
       } finally {
         anyLayer.wmsParams.time = previousTime;
+      }
+    }
+    // The canvas layers load with `crossOrigin` set, to read their pixels back: the warm-up must
+    // ask the same way, or its responses land in another cache entry and are fetched again.
+    for (const layer of canvasLayers) {
+      const tileUrlsAt = layer.tileUrlsAt;
+      if (!tileUrlsAt) continue;
+      for (const tile of Object.values((layer as any)._tiles ?? {}) as any[]) {
+        if (!tile?.current || !tile.coords) continue;
+        for (const url of tileUrlsAt(map, tile.coords, isoTime)) urls.push({ url, cors: true });
       }
     }
 
@@ -1194,8 +1224,9 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
         onProgress(done, total);
         if (done >= total) resolve();
       };
-      for (const url of urls) {
+      for (const { url, cors } of urls) {
         const image = new Image();
+        if (cors) image.crossOrigin = 'Anonymous';
         image.onload = settle;
         image.onerror = settle;
         image.src = url;
@@ -1248,6 +1279,8 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
         irFallbackBaseLayerRef.current?.setParams({ time: isoTime, styles: irStyle } as any);
         visOverlayLayerRef.current?.setParams({ time: isoTime } as any);
         irOverlayLayerRef.current?.setParams({ time: isoTime } as any);
+        // The canvas layers and the blend follow, in the same render as the base layer's switch.
+        setDisplayedTime(currentTime);
       };
 
       // Only the layers actually on the map: `getTileUrl` reads `layer._map`, and the IR fallback
@@ -1263,7 +1296,11 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
       // time already, and redrawing them here would fetch the whole grid a second time.
       const alreadyShowingThisTime =
         layers.length > 0 && layers.every((layer) => (layer as any).wmsParams?.time === isoTime);
-      if (alreadyShowingThisTime) return cleanUp;
+      if (alreadyShowingThisTime) {
+        // oxlint-disable-next-line react/set-state-in-effect
+        setDisplayedTime(currentTime);
+        return cleanUp;
+      }
 
       if (layers.length === 0 || !map2Instance.current || !hasCompleteFrameOnScreen()) {
         applyTime();
@@ -1275,7 +1312,9 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
       // Deliberate: the indicator has to open as the prewarm starts, before Leaflet loads anything.
       // oxlint-disable-next-line react/set-state-in-effect
       setIsMapLoading(true);
-      const warm = prewarmTilesForTime(layers, isoTime, (done, total) => {
+      const canvasLayers = [irCloudOnlyLayerRef.current, fireHotspotLayerRef.current]
+        .filter((layer): layer is CanvasLayerWithUrls => Boolean(layer) && Boolean((layer as any)._map));
+      const warm = prewarmTilesForTime(layers, canvasLayers, isoTime, (done, total) => {
         if (cancelled) return;
         setLoadingTileCount(Math.max(0, total - done));
         setLoadingProgress(Math.max(0, Math.min(99, Math.round((done / total) * 100))));
@@ -1309,6 +1348,9 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     // the style; the time is only a parameter, and the effect above now hands it over with
     // `setParams` once the new imagery is cached.
     const isoTime = new Date(currentTimeRef.current + 'Z').toISOString();
+    // The base is rebuilt at the requested time right away, so the canvas layers move with it.
+    // oxlint-disable-next-line react/set-state-in-effect
+    setDisplayedTime(currentTimeRef.current);
     secondaryBaseLayerRef.current?.remove();
     secondaryBaseLayerRef.current = createSecondaryBaseLayer(baseLayer, isoTime, irStyle).addTo(map2);
 
@@ -1449,7 +1491,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
       return;
     }
 
-    const isoTime = new Date(currentTime + 'Z').toISOString();
+    const isoTime = new Date(displayedTime + 'Z').toISOString();
 
     if (irCloudOnlyLayerRef.current && map2.hasLayer(irCloudOnlyLayerRef.current)) {
       irCloudOnlyLayerRef.current.remove();
@@ -1479,7 +1521,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     // The opacities are applied by the sync effect below rather than by rebuilding this layer:
     // panning nudges the mask weight continuously, and this canvas layer is expensive to remake.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [isCloudOnlyIrMode, isVisIrMode, currentTime, irStyle, cloudOnlyIrVisMaskWeight, cloudOnlyIrNightFloor]);
+  }, [isCloudOnlyIrMode, isVisIrMode, displayedTime, irStyle, cloudOnlyIrVisMaskWeight, cloudOnlyIrNightFloor]);
 
   // Fire hotspot overlay: isolated from the WMS base/overlay effect above for the same reason
   // as the cloud-only-IR canvas layer — its thresholds are tuned live via sliders, and bundling
@@ -1498,7 +1540,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
       return;
     }
 
-    const isoTime = new Date(currentTime + 'Z').toISOString();
+    const isoTime = new Date(displayedTime + 'Z').toISOString();
 
     if (fireHotspotLayerRef.current && map2.hasLayer(fireHotspotLayerRef.current)) {
       fireHotspotLayerRef.current.remove();
@@ -1509,7 +1551,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     // `fireHotspotOpacity` is applied by the opacity-sync effect below, which lists it. Adding it
     // here would rebuild the whole hotspot layer on every drag of the slider.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [fireHotspotEnabled, currentTime, debouncedFireHotspotThresholds]);
+  }, [fireHotspotEnabled, displayedTime, debouncedFireHotspotThresholds]);
 
   useEffect(() => {
     const map2 = map2Instance.current;
