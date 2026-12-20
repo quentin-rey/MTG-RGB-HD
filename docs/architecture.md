@@ -33,6 +33,10 @@ The app is not split by "feature folders" — it's split by **concern**, with
     sharpen/contrast/saturation multipliers per HD-enhancement preset, used by
     both the live CSS-filter preview (`DualMapViewer.tsx`) and the actual
     canvas enhancement algorithm (`dualMapExport.ts`).
+  - `computeLayerFilterValues()` — RGB saturation and brightness and the VIS
+    values blended over RGB, with their ceilings, for the map and the export.
+    `isHdEnhancementActive()` says where HD enhancement applies (RGB+VIS only)
+    and `computeHdPreviewBoost()` gives the map's CSS approximation of it.
   - `themedClass(isLight, lightClasses, darkClasses)` — the light/dark class
     picker used everywhere instead of inline `isLight ? '...' : '...'`
     ternaries. Use it for any new two-way theme conditional; three-way

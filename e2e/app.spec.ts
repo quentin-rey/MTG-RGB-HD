@@ -63,7 +63,9 @@ test('an export applies the saturation setting to the pixels', async ({ page }) 
   await page.goto(viewLink({
     currentTime: '2026-12-19T12:00',
     activeLayers: { rgb: true, vis: false, ir: false },
-    rgbSaturation: 2,
+    // Below the 1.8 ceiling both renderers apply (computeLayerFilterValues), so this checks the
+    // filter itself; parity.spec.ts checks the ceiling.
+    rgbSaturation: 1.6,
     language: 'fr',
   }));
   await expect(page.locator('.leaflet-tile-loaded').first()).toBeVisible();
@@ -87,8 +89,8 @@ test('an export applies the saturation setting to the pixels', async ({ page }) 
     return Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3));
   }, file.toString('base64'));
 
-  // (120, 90, 60) through saturate(200%); unchanged pixels would mean the setting was dropped.
-  const expected = [146, 86, 26];
+  // (120, 90, 60) through saturate(160%); unchanged pixels would mean the setting was dropped.
+  const expected = [135, 87, 39];
   center.forEach((value, channel) => {
     expect(Math.abs(value - expected[channel]), `centre pixel ${center.join(', ')}, expected ${expected.join(', ')}`)
       .toBeLessThanOrEqual(1);

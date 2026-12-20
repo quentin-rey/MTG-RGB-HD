@@ -147,3 +147,11 @@ Playwright WebKit, and only past that value. It's now capped at 1.8. If you
 add a new multiplicative boost into any of these effective values, keep it
 inside the existing clamp (or add one) rather than assuming the slider's
 nominal range bounds the final filter value.
+
+These values and their clamps come from `computeLayerFilterValues()` in
+`dualMapViewerShared.ts`, which the export calls too: the export once lacked
+the 1.8 ceiling and came out far more saturated than the map past about 124 %
+on the slider. The map adds the HD preview multipliers
+(`computeHdPreviewBoost()`), only where `isHdEnhancementActive()` holds, that
+is in RGB+VIS alone; the HD controls are shown there only. `e2e/parity.spec.ts`
+compares a map pixel with the exported one.

@@ -6,16 +6,17 @@ import {
   computeCloudOnlyIrRgba,
   computeFireHotspotRgba,
   computeLayerBlendState,
+  computeLayerFilterValues,
   getExportBadge,
   getExportKindLayers,
   getExportFileBaseName,
   getHdEnhancementProfile,
   getSolarElevation,
+  isHdEnhancementActive,
   LAYER_FIRETEMP,
   LAYER_IR,
   LAYER_RGB,
   LAYER_VIS,
-  RGB_VIS_FUSION,
   type ActiveLayers,
   type City,
   type ExportKind,
@@ -697,11 +698,7 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
   // below 1x (that would make text bigger than the source design at low resolutions).
   const overlayScale = Math.max(1, scale);
   const isoTime = new Date(currentTime + 'Z').toISOString();
-  const {
-    effectiveRgbVisOnlyVisOpacity: exportRgbVisOnlyVisOpacity,
-    effectiveHybridOnlyVisOpacity: exportHybridVisOpacity,
-    rgbVisOnlyNightBrightness,
-  } = computeLayerBlendState({
+  const { effectiveHybridOnlyVisOpacity: exportHybridVisOpacity } = computeLayerBlendState({
     activeLayers,
     rgbHdOpacity,
     sandwichOpacity,
@@ -739,6 +736,16 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     return blend;
   };
   const isNightFallbackKind = (kind: ExportKind) => kindBlendFor(kind).baseLayer === 'ir' && kind !== 'ir';
+  // The same rule as the map: HD enhancement exists in RGB+VIS only. With all three layers on, the
+  // RGB+VIS file of a pack used to get it although the map showed none.
+  const isHdActive = isHdEnhancementActive(activeLayers, hdEnhanceEnabled);
+  const plainFilters = computeLayerFilterValues({
+    rgbVisFusion: false,
+    rgbSaturation,
+    visBrightness,
+    visContrast,
+    rgbVisOnlyNightBrightness: 1,
+  });
   const dayKinds = new Set(requestedKinds.filter((kind) => !isNightFallbackKind(kind)));
   const hasNightFallbackKind = requestedKinds.some(isNightFallbackKind);
 
@@ -781,7 +788,7 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
   rgbTempCanvas.height = height;
   const rgbTempCtx = rgbTempCanvas.getContext('2d')!;
   if (imgRgb) {
-    drawFiltered(rgbTempCtx, imgRgb, `saturate(${Math.round(rgbSaturation * 100)}%)`);
+    drawFiltered(rgbTempCtx, imgRgb, `saturate(${Math.round(plainFilters.rgbSaturation * 100)}%)`);
   }
 
   const rgbRawCanvas = document.createElement('canvas');
@@ -858,25 +865,35 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     outputCanvas.width = width;
     outputCanvas.height = height;
     const outputCtx = outputCanvas.getContext('2d')!;
+    // This kind's own blend, not the active layers': in an RGB+VIS+IR pack this file must still dim
+    // and keep its VIS opacity at dusk the way the RGB+VIS view does.
+    const { rgbVisOnlyNightBrightness, effectiveRgbVisOnlyVisOpacity } = kindBlendFor('hd');
+    const fusion = computeLayerFilterValues({
+      rgbVisFusion: true,
+      rgbSaturation,
+      visBrightness,
+      visContrast,
+      rgbVisOnlyNightBrightness,
+    });
 
     drawFiltered(
       outputCtx,
       rgbRawCanvas,
-      `saturate(${Math.round(rgbSaturation * RGB_VIS_FUSION.rgbSaturationBoost * 100)}%) brightness(${Math.round(rgbVisOnlyNightBrightness * RGB_VIS_FUSION.rgbBrightnessBoost * 100)}%)`,
+      `saturate(${Math.round(fusion.rgbSaturation * 100)}%) brightness(${Math.round(fusion.rgbBrightness * 100)}%)`,
     );
     if (imgVis) {
       outputCtx.globalCompositeOperation = 'luminosity';
-      outputCtx.globalAlpha = exportRgbVisOnlyVisOpacity;
+      outputCtx.globalAlpha = effectiveRgbVisOnlyVisOpacity;
       drawFiltered(
         outputCtx,
         visRawCanvas,
-        `brightness(${Math.min(2, visBrightness * RGB_VIS_FUSION.visBrightnessBoost)}) contrast(${Math.min(2.4, visContrast * RGB_VIS_FUSION.visContrastBoost)})`,
+        `brightness(${fusion.visFusionBrightness}) contrast(${fusion.visFusionContrast})`,
       );
       outputCtx.globalCompositeOperation = 'source-over';
       outputCtx.globalAlpha = 1;
     }
 
-    return hdEnhanceEnabled
+    return isHdActive
       ? applyHdEnhancement(outputCanvas, {
         strength: hdEnhanceStrength,
         sharpen: hdEnhanceSharpen,
@@ -1133,41 +1150,41 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     if (isNightFallbackKind(kind)) {
       exportDescriptors.push({
         kind,
-        badge: getExportBadge(kind, hdEnhanceEnabled),
-        fileBaseName: getExportFileBaseName(kind, hdEnhanceEnabled),
+        badge: getExportBadge(kind, isHdActive),
+        fileBaseName: getExportFileBaseName(kind, isHdActive),
         sourceCanvas: buildNightFallbackCanvas(kind),
         isNightFallback: true,
       });
       return;
     }
     if (kind === 'vis' && needsVis) {
-      exportDescriptors.push({ kind: 'vis', badge: getExportBadge('vis', hdEnhanceEnabled), fileBaseName: getExportFileBaseName('vis', hdEnhanceEnabled), sourceCanvas: visTempCanvas, isNightFallback: false });
+      exportDescriptors.push({ kind: 'vis', badge: getExportBadge('vis', isHdActive), fileBaseName: getExportFileBaseName('vis', isHdActive), sourceCanvas: visTempCanvas, isNightFallback: false });
       return;
     }
     if (kind === 'rgb' && needsRgb) {
-      exportDescriptors.push({ kind: 'rgb', badge: getExportBadge('rgb', hdEnhanceEnabled), fileBaseName: getExportFileBaseName('rgb', hdEnhanceEnabled), sourceCanvas: rgbTempCanvas, isNightFallback: false });
+      exportDescriptors.push({ kind: 'rgb', badge: getExportBadge('rgb', isHdActive), fileBaseName: getExportFileBaseName('rgb', isHdActive), sourceCanvas: rgbTempCanvas, isNightFallback: false });
       return;
     }
     if (kind === 'ir' && needsIr) {
-      exportDescriptors.push({ kind: 'ir', badge: getExportBadge('ir', hdEnhanceEnabled), fileBaseName: getExportFileBaseName('ir', hdEnhanceEnabled), sourceCanvas: irTempCanvas, isNightFallback: false });
+      exportDescriptors.push({ kind: 'ir', badge: getExportBadge('ir', isHdActive), fileBaseName: getExportFileBaseName('ir', isHdActive), sourceCanvas: irTempCanvas, isNightFallback: false });
       return;
     }
     if (kind === 'hd' && rgbHdCanvas) {
       exportDescriptors.push({
         kind: 'hd',
-        badge: getExportBadge('hd', hdEnhanceEnabled),
-        fileBaseName: getExportFileBaseName('hd', hdEnhanceEnabled),
+        badge: getExportBadge('hd', isHdActive),
+        fileBaseName: getExportFileBaseName('hd', isHdActive),
         sourceCanvas: rgbHdCanvas,
         isNightFallback: false,
       });
       return;
     }
     if (kind === 'sandwich' && sandwichCanvas) {
-      exportDescriptors.push({ kind: 'sandwich', badge: getExportBadge('sandwich', hdEnhanceEnabled), fileBaseName: getExportFileBaseName('sandwich', hdEnhanceEnabled), sourceCanvas: sandwichCanvas, isNightFallback: false });
+      exportDescriptors.push({ kind: 'sandwich', badge: getExportBadge('sandwich', isHdActive), fileBaseName: getExportFileBaseName('sandwich', isHdActive), sourceCanvas: sandwichCanvas, isNightFallback: false });
       return;
     }
     if (kind === 'hybrid' && hybridCanvas) {
-      exportDescriptors.push({ kind: 'hybrid', badge: getExportBadge('hybrid', hdEnhanceEnabled), fileBaseName: getExportFileBaseName('hybrid', hdEnhanceEnabled), sourceCanvas: hybridCanvas, isNightFallback: false });
+      exportDescriptors.push({ kind: 'hybrid', badge: getExportBadge('hybrid', isHdActive), fileBaseName: getExportFileBaseName('hybrid', isHdActive), sourceCanvas: hybridCanvas, isNightFallback: false });
     }
   });
 

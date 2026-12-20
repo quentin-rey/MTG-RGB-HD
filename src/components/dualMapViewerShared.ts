@@ -539,6 +539,81 @@ export const RGB_VIS_FUSION = {
   visContrastBoost: 1.2,
 } as const;
 
+/**
+ * Whether HD enhancement changes the picture: only in RGB+VIS, the one view where its controls are
+ * shown and the only file the export applies it to. The map used to apply it wherever RGB was on,
+ * even with the controls hidden, while the export never did.
+ */
+export function isHdEnhancementActive(activeLayers: ActiveLayers, hdEnhanceEnabled: boolean): boolean {
+  return hdEnhanceEnabled && activeLayers.rgb && activeLayers.vis && !activeLayers.ir;
+}
+
+/** Multipliers that approximate HD enhancement with CSS filters on the map. */
+export type HdPreviewBoost = { saturation: number; brightness: number; visContrast: number };
+
+export const NO_HD_PREVIEW: HdPreviewBoost = { saturation: 1, brightness: 1, visContrast: 1 };
+
+/**
+ * The live map cannot run the HD algorithm on its tiles, so it previews it with CSS filters. The
+ * export runs the real algorithm on its canvas instead and must not add these on top.
+ */
+export function computeHdPreviewBoost(settings: {
+  strength: number;
+  sharpen: number;
+  localContrast: number;
+  highlightProtection: number;
+  shadowProtection: number;
+  saturationAdjust: number;
+  preset: HdEnhancementPreset;
+}): HdPreviewBoost {
+  const profile = getHdEnhancementProfile(settings.preset);
+  const sharpenWeight = settings.strength * settings.sharpen * profile.sharpen;
+  const contrastWeight = settings.strength * settings.localContrast * profile.contrast;
+  const highlightCut = settings.highlightProtection * settings.strength * 0.08;
+  const shadowLift = settings.shadowProtection * settings.strength * 0.06;
+  const saturationFactor = 1 + (settings.saturationAdjust / 100) * settings.strength * profile.saturation;
+  return {
+    saturation: (1 + sharpenWeight * 0.18) * saturationFactor,
+    brightness: Math.max(0.7, 1 + shadowLift - highlightCut + sharpenWeight * 0.04),
+    visContrast: 1 + contrastWeight * 0.24,
+  };
+}
+
+/** Highest RGB saturation either renderer applies. See `computeLayerFilterValues`. */
+export const RGB_SATURATION_CEILING = 1.8;
+
+/**
+ * The filter values of the RGB layer and of the VIS layer blended over it, for the map and the
+ * export alike. They used to be computed on each side, and the export never got the map's ceiling:
+ * past about 124 % on the slider, an RGB+VIS export came out far more saturated than the map.
+ *
+ * The ceiling exists for Safari. Its CSS filters manage `saturate()` against the display's gamut
+ * and clip it harder than Chromium: past roughly 1.9 the RGB+VIS view turned a flat yellow-olive
+ * with no visible clouds, on real Safari only. The fusion boost (1.45x, always on in RGB+VIS)
+ * alone takes the slider's 2.0 there, so every multiplier must stay inside this clamp.
+ *
+ * `rgbVisFusion` is true for the RGB+VIS view and its file, which boost both layers.
+ */
+export function computeLayerFilterValues(params: {
+  rgbVisFusion: boolean;
+  rgbSaturation: number;
+  visBrightness: number;
+  visContrast: number;
+  rgbVisOnlyNightBrightness: number;
+  hdPreview?: HdPreviewBoost;
+}) {
+  const { rgbVisFusion, rgbSaturation, visBrightness, visContrast, rgbVisOnlyNightBrightness } = params;
+  const preview = params.hdPreview ?? NO_HD_PREVIEW;
+  const saturationBoost = rgbVisFusion ? RGB_VIS_FUSION.rgbSaturationBoost : 1;
+  const brightnessBoost = rgbVisFusion ? RGB_VIS_FUSION.rgbBrightnessBoost : 1;
+  return {
+    rgbSaturation: Math.min(RGB_SATURATION_CEILING, Math.max(0.4, rgbSaturation * saturationBoost * preview.saturation)),
+    rgbBrightness: rgbVisOnlyNightBrightness * brightnessBoost * preview.brightness,
+    visFusionBrightness: Math.min(2, visBrightness * RGB_VIS_FUSION.visBrightnessBoost * preview.brightness),
+    visFusionContrast: Math.min(2.4, visContrast * RGB_VIS_FUSION.visContrastBoost * preview.visContrast),
+  };
+}
+
 export type LayerBlendState = {
   daylightVisFactor: number;
   visNightFactor: number;

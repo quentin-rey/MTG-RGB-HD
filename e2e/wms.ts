@@ -1,7 +1,7 @@
 import { crc32, deflateSync } from 'node:zlib';
 import type { BrowserContext, Page } from '@playwright/test';
 
-/** The colour of every simulated satellite image. `saturate(200%)` turns it into (146, 86, 26). */
+/** The colour of every simulated satellite image. `saturate(160%)` turns it into (135, 87, 39). */
 export const STUB_COLOR: [number, number, number] = [120, 90, 60];
 
 function pngChunk(type: string, data: Buffer): Buffer {
