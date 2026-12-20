@@ -120,9 +120,11 @@ test('a failed export shows an error the user can dismiss', async ({ page }) => 
   await page.route(/^https:\/\/view\.eumetsat\.int\//, (route) => route.abort());
   await downloadButton.click();
 
-  const error = page.getByRole('alert');
+  // By test id: scripts/export-composite.ts watches for this banner to report app errors.
+  const error = page.getByTestId('app-error');
   // The export retries each image a few times before it gives up.
   await expect(error).toBeVisible({ timeout: 30_000 });
+  await expect(error).toHaveAttribute('role', 'alert');
   await expect(error).toContainText(/export/i);
   // Still there after the share toast would have gone.
   await page.waitForTimeout(3000);
