@@ -62,6 +62,13 @@
     without revoking the one it replaces, or the blobs leak for the rest of
     the session.
 
+- **`ErrorToast`** — export, animation and range errors. Fixed at the top,
+  above every modal (`z-[620]`), `role="alert"`, and it stays until the
+  user closes it or tries again; `window.alert` used to block the page. On
+  small screens it sits over the header (`top-3`) so it leaves the export
+  window readable. Its `data-testid="app-error"` is what
+  `scripts/export-composite.ts` watches for: keep it.
+
 ## Mobile layout gotchas
 
 The header (`DualMapViewer.tsx`) wraps onto multiple rows below `sm:` — it
@@ -117,6 +124,11 @@ rubber-band/pull-to-refresh gesture the OS would otherwise try to apply to
 that sliver. Leaflet itself already sets the correct `touch-action` on the
 map container via its own CSS (`leaflet-touch-drag`/`leaflet-touch-zoom`),
 so there was nothing to change there.
+
+The "Images indisponibles" banner (`ImageryUnavailableBanner`) takes the
+loading indicator's place at the top of the map on desktop, but is centred
+vertically below `sm:`: at the top it covered the layer and zoom buttons,
+and unlike the indicator it takes clicks ("Réessayer").
 
 ## Styling
 

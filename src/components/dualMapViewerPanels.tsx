@@ -2441,6 +2441,45 @@ export function HelpModal(props: HelpModalProps) {
   );
 }
 
+type ImageryUnavailableBannerProps = {
+  onRetry: () => void;
+  t: Translator;
+  theme: UiTheme;
+};
+
+/**
+ * Most tiles on screen failed, even after a retry (UX-01 in the audit). Without it the map just
+ * stayed black. Where the loading indicator sits, which it replaces.
+ */
+export function ImageryUnavailableBanner(props: ImageryUnavailableBannerProps) {
+  const { onRetry, t, theme } = props;
+  const isLight = theme === 'light';
+
+  return (
+    // Centred on small screens, where the top of the map holds the layer and zoom buttons.
+    <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 sm:top-24 sm:translate-y-0 z-[430] pointer-events-none flex justify-center px-3">
+      <div
+        role="alert"
+        className={`pointer-events-auto backdrop-blur-md border rounded-lg pl-4 pr-2 py-2 text-xs shadow-2xl w-[min(92vw,360px)] flex items-center gap-3 ${
+          themedClass(isLight, 'bg-white/95 border-amber-300 text-slate-800', 'bg-black/70 border-amber-400/40 text-slate-100')
+        }`}
+      >
+        <span className="flex-1">{t('imageryUnavailable')}</span>
+        <button
+          type="button"
+          onClick={onRetry}
+          className={`shrink-0 inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 font-medium ${
+            themedClass(isLight, 'border-slate-300 bg-white hover:bg-slate-50', 'border-white/20 bg-white/10 hover:bg-white/15')
+          }`}
+        >
+          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+          {t('imageryRetry')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 type Map2TitleBadgeProps = {
   activeLayers: ActiveLayers;
   isNightIrFallbackActive: boolean;
@@ -2775,6 +2814,41 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
         t={t}
         theme={theme}
       />
+    </div>
+  );
+}
+type ErrorToastProps = {
+  message: string;
+  onDismiss: () => void;
+  t: Translator;
+  theme: UiTheme;
+};
+
+/**
+ * An error stays until it is dismissed, unlike the share toast: the user has to be able to read
+ * it. It replaced `window.alert`, which blocked the page and ignored the theme.
+ */
+export function ErrorToast(props: ErrorToastProps) {
+  const { message, onDismiss, t, theme } = props;
+  const isLight = theme === 'light';
+
+  return (
+    <div
+      role="alert"
+      data-testid="app-error"
+      className={`fixed left-1/2 -translate-x-1/2 top-3 sm:top-24 z-[620] w-[calc(100%-2rem)] max-w-md flex items-start gap-3 pl-4 pr-2 py-2.5 text-sm rounded-md border shadow-xl backdrop-blur-md ${
+        themedClass(isLight, 'bg-red-50/95 border-red-300 text-red-900', 'bg-red-950/85 border-red-400/40 text-red-100')
+      }`}
+    >
+      <span className="flex-1 pt-0.5">{message}</span>
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label={t('close')}
+        className={`shrink-0 rounded p-1 ${themedClass(isLight, 'hover:bg-red-100', 'hover:bg-white/10')}`}
+      >
+        <X className="w-4 h-4" aria-hidden="true" />
+      </button>
     </div>
   );
 }

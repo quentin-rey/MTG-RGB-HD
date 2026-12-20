@@ -64,6 +64,19 @@ const MAX_CONCURRENT_TILE_RETRIES = 4;
 const TILE_RETRY_SPACING_MS = 150;
 
 /**
+ * A tile counts as failed once its first retry has failed too: a single refusal is routine under
+ * the rate limit, a second one means the imagery is not coming (UX-01 in the audit).
+ */
+const TILE_FAILED_AFTER_ERRORS = 2;
+
+/**
+ * The loading indicator's last-resort watchdog: it closes the indicator after this long without
+ * any tile starting or ending. It used to run from the start of the cycle, and closed the
+ * indicator with tiles still arriving under the rate limit (UX-02 in the audit).
+ */
+const LOADING_STUCK_TIMEOUT_MS = 12000;
+
+/**
  * How long a time change waits for the new imagery to be cached before switching anyway. A
  * warm-up costs as long as the reload it replaces, so this has to sit well past a normal load;
  * it is a deadlock guard, not a pacing knob. Changing the time again cancels the wait outright.
@@ -142,7 +155,11 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
   // permanently above zero, wedging the modal open with no way back down. Deriving them means a
   // missed event can only ever cost one stale entry, and clearing/removing an entry always fully
   // reconciles the total.
-  type LayerLoadState = { pendingKeys: Set<string>; isLoading: boolean };
+  //
+  // `loadedKeys` and `failedKeys` record how the tiles on screen ended, for the "imagery
+  // unavailable" banner. Same principle: a tile leaves them when Leaflet unloads it, and the whole
+  // entry goes with its layer.
+  type LayerLoadState = { pendingKeys: Set<string>; isLoading: boolean; loadedKeys: Set<string>; failedKeys: Set<string> };
   const layerLoadStatesRef = useRef<Set<LayerLoadState>>(new Set());
 
   // Shared across every layer, deliberately: the point of the queue is to cap how many replayed
@@ -189,6 +206,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
   const [mapsReady, setMapsReady] = useState(false);
   const [isMapLoading, setIsMapLoading] = useState(true);
   const [loadingTileCount, setLoadingTileCount] = useState(0);
+  const [isImageryUnavailable, setIsImageryUnavailable] = useState(false);
   const [loadingProgress, setLoadingProgress] = useState(0);
   const [viewportCenter, setViewportCenter] = useState<{ lat: number; lng: number }>({
     lat: DEFAULT_MAP_CENTER[0],
@@ -431,6 +449,35 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     return total;
   };
 
+  /** At least half the tiles that ended on screen failed: the map is mostly holes, or black. */
+  const updateImageryAvailability = () => {
+    let loaded = 0;
+    let failed = 0;
+    layerLoadStatesRef.current.forEach((state) => {
+      loaded += state.loadedKeys.size;
+      failed += state.failedKeys.size;
+    });
+    setIsImageryUnavailable(failed > 0 && failed >= loaded);
+  };
+
+  /** (Re)starts the watchdog: it fires only after LOADING_STUCK_TIMEOUT_MS without progress. */
+  const armLoadingWatchdog = () => {
+    if (loadingStuckTimeoutRef.current !== null) window.clearTimeout(loadingStuckTimeoutRef.current);
+    const cycleId = loadingCycleRef.current;
+    loadingStuckTimeoutRef.current = window.setTimeout(() => {
+      if (loadingCycleRef.current !== cycleId) return;
+      setLoadingProgress(100);
+      setLoadingTileCount(0);
+      setIsMapLoading(false);
+      loadingStuckTimeoutRef.current = null;
+    }, LOADING_STUCK_TIMEOUT_MS);
+  };
+
+  /** Progress pushes back a watchdog already running. It never arms one: see docs/carte-leaflet.md. */
+  const extendLoadingWatchdog = () => {
+    if (loadingStuckTimeoutRef.current !== null) armLoadingWatchdog();
+  };
+
   const beginLoadingCycle = () => {
     loadingCycleRef.current += 1;
     layerLoadStatesRef.current.forEach((state) => {
@@ -473,14 +520,8 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     // slider scrubbing — redraws the layer before the previous request resolves), which would
     // otherwise leave tiles counted as pending and the modal open forever. Generous timeout
     // so it never masks a genuinely slow WMS response; only kicks in for a cycle that's truly
-    // wedged.
-    loadingStuckTimeoutRef.current = window.setTimeout(() => {
-      if (loadingCycleRef.current !== cycleId) return;
-      setLoadingProgress(100);
-      setLoadingTileCount(0);
-      setIsMapLoading(false);
-      loadingStuckTimeoutRef.current = null;
-    }, 12000);
+    // wedged. Every tile that starts or ends pushes it back (extendLoadingWatchdog).
+    armLoadingWatchdog();
   };
 
   const maybeFinishLoading = () => {
@@ -565,9 +606,14 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     //     falseFn (so NO 'tileload'/'tileerror' either). 'tileabort' is the only signal these
     //     tiles ever emit. Measured on a 20-gesture zoom burst: 204 starts, 49 loads and
     //     155 aborts — those 155 were exactly the count the modal stayed wedged on.
-    const state: LayerLoadState = { pendingKeys: new Set<string>(), isLoading: false };
+    const state: LayerLoadState = {
+      pendingKeys: new Set<string>(),
+      isLoading: false,
+      loadedKeys: new Set<string>(),
+      failedKeys: new Set<string>(),
+    };
     layerLoadStatesRef.current.add(state);
-    const { pendingKeys } = state;
+    const { pendingKeys, loadedKeys, failedKeys } = state;
     const tileKey = (coords: { x: number; y: number; z: number }) => `${coords.x}:${coords.y}:${coords.z}`;
 
     const onLoading = () => {
@@ -607,6 +653,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
       }
       state.isLoading = true;
       startedTilesRef.current += 1;
+      extendLoadingWatchdog();
       setLoadingTileCount(countPendingTiles());
       if (startedTilesRef.current > 0) {
         const progress = Math.max(0, Math.min(99, Math.round((completedTilesRef.current / startedTilesRef.current) * 100)));
@@ -624,6 +671,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
         if (!pendingKeys.delete(key)) return false;
       }
       completedTilesRef.current += 1;
+      extendLoadingWatchdog();
       // Leaflet only emits the layer-level 'load' from _tileReady, which aborted tiles never
       // reach — so a layer whose last in-flight tiles were all aborted would stay "loading"
       // forever even with zero pending tiles. Nothing is outstanding here, so settle it now and
@@ -641,6 +689,31 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
 
       maybeFinishLoading();
       return true;
+    };
+
+    // How each tile ended, retries included: a retry that loads fires 'tileload' again.
+    const recordLoaded = (e: any) => {
+      if (!e?.coords) return;
+      const key = tileKey(e.coords);
+      failedKeys.delete(key);
+      loadedKeys.add(key);
+      updateImageryAvailability();
+    };
+    const forgetTile = (e: any) => {
+      if (!e?.coords) return;
+      const key = tileKey(e.coords);
+      if (loadedKeys.delete(key) || failedKeys.delete(key)) updateImageryAvailability();
+    };
+    const recordFailure = (e: any) => {
+      if (!e?.coords) return;
+      const element = e.tile as RetriableTile | undefined;
+      // Canvas tiles are not retried (below), so their first error is their last.
+      const errors = element instanceof HTMLImageElement ? (element.__tileRetryCount ?? 0) + 1 : TILE_FAILED_AFTER_ERRORS;
+      if (errors < TILE_FAILED_AFTER_ERRORS) return;
+      const key = tileKey(e.coords);
+      loadedKeys.delete(key);
+      failedKeys.add(key);
+      updateImageryAvailability();
     };
 
     // A tile whose request failed is left blank by Leaflet and never retried: it stays a hole in
@@ -680,9 +753,13 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     anyLayer.on('tileloadstart', onStart);
     anyLayer.on('tileload', resolveTile);
     anyLayer.on('tileerror', resolveTile);
+    // Before retryFailedTile, which counts the attempt on the element.
+    anyLayer.on('tileerror', recordFailure);
     anyLayer.on('tileerror', retryFailedTile);
     anyLayer.on('tileunload', resolveTile);
     anyLayer.on('tileabort', resolveTile);
+    anyLayer.on('tileload', recordLoaded);
+    anyLayer.on('tileunload', forgetTile);
 
     return () => {
       anyLayer.off('loading', onLoading);
@@ -690,9 +767,12 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
       anyLayer.off('tileloadstart', onStart);
       anyLayer.off('tileload', resolveTile);
       anyLayer.off('tileerror', resolveTile);
+      anyLayer.off('tileerror', recordFailure);
       anyLayer.off('tileerror', retryFailedTile);
       anyLayer.off('tileunload', resolveTile);
       anyLayer.off('tileabort', resolveTile);
+      anyLayer.off('tileload', recordLoaded);
+      anyLayer.off('tileunload', forgetTile);
 
       retryTimers.forEach((timer) => window.clearTimeout(timer));
       retryTimers.clear();
@@ -702,6 +782,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
       // instead of leaving it counted as pending forever.
       layerLoadStatesRef.current.delete(state);
       setLoadingTileCount(countPendingTiles());
+      updateImageryAvailability();
       maybeFinishLoading();
     };
   };
@@ -1052,7 +1133,12 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
 
     const initialIsoTime = new Date(currentTime + 'Z').toISOString();
     beginLoadingCycle();
-    secondaryBaseLayerRef.current = createSecondaryBaseLayer(baseLayer, initialIsoTime, irStyle).addTo(map2);
+    // Bound before it is added: Leaflet starts the first tiles synchronously inside addTo, and a
+    // tile whose 'tileloadstart' was missed is never counted. The indicator then closed on its
+    // no-start timeout after 900 ms, whatever was still loading.
+    secondaryBaseLayerRef.current = createSecondaryBaseLayer(baseLayer, initialIsoTime, irStyle);
+    const unbindBaseLoading = bindLayerLoading(secondaryBaseLayerRef.current);
+    secondaryBaseLayerRef.current.addTo(map2);
     visOverlayLayerRef.current = createVisOverlayLayer(
       initialIsoTime,
       // Every variant below is picked from the base layer actually rendered, not from
@@ -1066,8 +1152,6 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
       activeLayers.rgb && activeLayers.vis && !activeLayers.ir && baseLayer !== 'ir',
     );
     irOverlayLayerRef.current = createIrOverlayLayer(initialIsoTime, irStyle);
-
-    const unbindBaseLoading = bindLayerLoading(secondaryBaseLayerRef.current);
 
     const updateViewportCenter = () => {
       const center = map2.getCenter();
@@ -1352,12 +1436,16 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     // oxlint-disable-next-line react/set-state-in-effect
     setDisplayedTime(currentTimeRef.current);
     secondaryBaseLayerRef.current?.remove();
-    secondaryBaseLayerRef.current = createSecondaryBaseLayer(baseLayer, isoTime, irStyle).addTo(map2);
+    // Each layer is bound before it is added, as in the mount effect: addTo starts tiles at once.
+    secondaryBaseLayerRef.current = createSecondaryBaseLayer(baseLayer, isoTime, irStyle);
+    const unbindBaseLoading = bindLayerLoading(secondaryBaseLayerRef.current);
+    secondaryBaseLayerRef.current.addTo(map2);
 
     if (irFallbackBaseLayerRef.current && map2.hasLayer(irFallbackBaseLayerRef.current)) {
       irFallbackBaseLayerRef.current.remove();
     }
     irFallbackBaseLayerRef.current = createIrFallbackBaseLayer(isoTime, irStyle);
+    const unbindIrFallbackLoading = bindLayerLoading(irFallbackBaseLayerRef.current);
     if (isVisIrMode && baseLayer !== 'ir' && cloudOnlyIrNightFloor > 0.01) {
       // Crossfades a bright raw-IR layer in underneath the cloud-only composite as dusk
       // approaches: the composite is blended in `mix-blend-mode: color`, which takes its
@@ -1393,8 +1481,6 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     );
     irOverlayLayerRef.current = createIrOverlayLayer(isoTime, irStyle);
 
-    const unbindBaseLoading = bindLayerLoading(secondaryBaseLayerRef.current);
-    const unbindIrFallbackLoading = bindLayerLoading(irFallbackBaseLayerRef.current);
     const unbindVisOverlayLoading = bindLayerLoading(visOverlayLayerRef.current);
     const unbindIrOverlayLoading = bindLayerLoading(irOverlayLayerRef.current);
 
@@ -1668,6 +1754,24 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [mapOptions, mapsReady]);
 
+  /**
+   * "Réessayer" on the imagery-unavailable banner. Redraws the layers already on the map rather
+   * than building new ones: every tile is unloaded and requested again, with a fresh retry budget.
+   */
+  const retryImagery = () => {
+    beginLoadingCycle();
+    [
+      secondaryBaseLayerRef.current,
+      irFallbackBaseLayerRef.current,
+      visOverlayLayerRef.current,
+      irOverlayLayerRef.current,
+      irCloudOnlyLayerRef.current,
+      fireHotspotLayerRef.current,
+    ].forEach((layer) => {
+      if (layer && (layer as any)._map) layer.redraw();
+    });
+  };
+
   return {
     cityLoadPromiseRef,
     effectiveHybridVisOpacity,
@@ -1680,9 +1784,11 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     departmentsDataRef,
     map2Instance,
     map2Ref,
+    isImageryUnavailable,
     isMapLoading,
     loadingProgress,
     loadingTileCount,
+    retryImagery,
     solarElevation,
   };
 }
