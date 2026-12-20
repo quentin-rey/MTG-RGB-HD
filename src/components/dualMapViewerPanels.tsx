@@ -4,6 +4,7 @@ import { ArrowLeftRight, Bug, CircleHelp, Clock, Download, Film, History, Info, 
 
 import {
   type ActiveLayers,
+  ARCHIVE_START_DATE,
   getExportFileBaseName,
   getExportLabel,
   getSinglePanelTitle,
@@ -90,6 +91,43 @@ type TimeDockProps = {
   onPlaybackToggle: () => void;
   onTimeChange: (newTime: string) => void;
 };
+
+/**
+ * Date input bounded to the archive. Typing a year goes through 0002, 0020 and 0202: those are kept
+ * as a local draft instead of being committed, which would load an empty map at each keystroke, and
+ * dropped if the field is left there.
+ */
+function DateField(props: {
+  className: string;
+  label: string;
+  max: string;
+  onCommit: (date: string) => void;
+  value: string;
+}) {
+  const { className, label, max, onCommit, value } = props;
+  const [draft, setDraft] = useState<string | null>(null);
+
+  return (
+    <input
+      type="date"
+      min={ARCHIVE_START_DATE}
+      max={max}
+      value={draft ?? value}
+      onChange={(event) => {
+        const next = event.target.value;
+        if (next >= ARCHIVE_START_DATE && next <= max) {
+          setDraft(null);
+          onCommit(next);
+        } else if (next) {
+          setDraft(next);
+        }
+      }}
+      onBlur={() => setDraft(null)}
+      aria-label={label}
+      className={className}
+    />
+  );
+}
 
 /** Compact "2 h 30" / "40 min" gap between the viewed time and the latest available one. Both are
  *  `YYYY-MM-DDTHH:MM` UTC strings, hence the explicit 'Z'. */
@@ -357,10 +395,10 @@ export function TimeDock(props: TimeDockProps) {
   const [scrubMinutes, setScrubMinutes] = useState<number | null>(null);
 
   const updateTimeFromTotalMinutes = (nextTotalMinutes: number) => {
-    const normalized = Math.max(0, Math.min(23 * 60 + 50, Math.round(nextTotalMinutes / 10) * 10));
-    const nextHour = String(Math.floor(normalized / 60)).padStart(2, '0');
-    const nextMinute = String(normalized % 60).padStart(2, '0');
-    onTimeChange(`${datePart}T${nextHour}:${nextMinute}`);
+    // Minutes counted from midnight of the viewed day, and free to leave it: stepping back from
+    // 00:00 lands on 23:50 the day before.
+    const normalized = Math.round(nextTotalMinutes / 10) * 10;
+    onTimeChange(new Date(Date.parse(`${datePart}T00:00Z`) + normalized * 60000).toISOString().slice(0, 16));
   };
 
   // The pending value lives in a ref as well as in state: `pointerup` and `lostpointercapture`
@@ -407,6 +445,8 @@ export function TimeDock(props: TimeDockProps) {
   useEffect(() => {
     const handleKeydown = (event: KeyboardEvent) => {
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      // Alt+Left/Right is the browser's back/forward.
+      if (event.altKey) return;
 
       const target = event.target as HTMLElement | null;
       const targetTag = target?.tagName?.toLowerCase() ?? '';
@@ -520,11 +560,11 @@ export function TimeDock(props: TimeDockProps) {
 
             {playbackPreset === 'custom' && (
               <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2">
-                <input
-                  type="date"
+                <DateField
                   max={latestAvailableDatePart}
                   value={playbackCustomDate}
-                  onChange={(e) => { if (e.target.value) onPlaybackCustomDateChange(e.target.value); }}
+                  onCommit={onPlaybackCustomDateChange}
+                  label={t('animationDate')}
                   className={`sm:w-[9.5rem] w-full border rounded-md px-2 py-1 text-[11px] outline-none focus:border-blue-500 cursor-pointer ${
                     isLight
                       ? 'bg-white border-slate-300 text-slate-900'
@@ -893,13 +933,11 @@ export function TimeDock(props: TimeDockProps) {
         )}
 
         <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
-          <input
-            type="date"
+          <DateField
             max={latestAvailableTime.split('T')[0]}
             value={datePart}
-            onChange={(e) => {
-              if (e.target.value) onTimeChange(`${e.target.value}T${timePart}`);
-            }}
+            onCommit={(date) => onTimeChange(`${date}T${timePart}`)}
+            label={t('dateLabel')}
             className={`sm:w-[10rem] w-full border rounded-md px-2 py-1.5 text-[11px] sm:text-xs outline-none focus:border-blue-500 cursor-pointer ${
               isLight
                 ? 'bg-slate-100 border-slate-300 text-slate-900'
