@@ -4,9 +4,9 @@ export const LAYER_RGB = 'mtg_fd:rgb_truecolour';
 export const LAYER_IR = 'mtg_fd:ir105_hrfi';
 export const LAYER_FIRETEMP = 'mtg_fd:rgb_firetemperature';
 export const IR_STYLES = [
-  { id: 'mtg_fd:mtg_fd_ir105_hrfi_style_02', label: 'IR 10.5 - Style 02' },
-  { id: 'mtg_fd:mtg_fd_ir105_hrfi_style_01', label: 'IR 10.5 - Style 01' },
-  { id: 'mtg_fd:mtg_fd_ir105_hrfi_grayscale', label: 'IR 10.5 - Grayscale' },
+  { id: 'mtg_fd:mtg_fd_ir105_hrfi_style_02', labelKey: 'irStyleRainbow' },
+  { id: 'mtg_fd:mtg_fd_ir105_hrfi_style_01', labelKey: 'irStyleMagma' },
+  { id: 'mtg_fd:mtg_fd_ir105_hrfi_grayscale', labelKey: 'irStyleGrayscale' },
 ] as const;
 export const DEFAULT_MAP_CENTER: [number, number] = [46.603354, 1.888334];
 export const DEFAULT_FRANCE_BOUNDS: [[number, number], [number, number]] = [
@@ -619,7 +619,7 @@ export function computeLayerBlendState(params: {
   // This used to read `(rgb || isVisIrMode) && (vis || ir)`, which effectively required two active
   // layers: RGB+VIS got IR substituted even though IR was not selected, while RGB alone and VIS
   // alone were left showing a black screen all night (issue #71). Substituting is the right call —
-  // the "Fallback IR nocturne actif" badge says so plainly — but it has to be applied
+  // the "Nuit : affiché en IR 10.5" badge says so plainly — but it has to be applied
   // consistently, and there was no principle under which RGB+VIS qualified and RGB alone did not.
   const shouldPreferIrBaseAtNight = (activeLayers.rgb || activeLayers.vis) && solarElevation < 1.5;
   const baseLayer: 'rgb' | 'ir' | 'vis' = shouldPreferIrBaseAtNight

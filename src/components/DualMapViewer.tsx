@@ -1267,11 +1267,7 @@ export default function DualMapViewer() {
     for (let ts = roundedStart.getTime(); ts <= roundedEnd.getTime(); ts += TEN_MINUTES_MS) {
       frames.push(toUtcInputValue(new Date(ts)));
       if (frames.length > maxFrames) {
-        throw new Error(
-          maxFrames === MAX_ANIMATION_EXPORT_FRAMES
-            ? 'animation-max-export-frames'
-            : 'animation-max-playback-frames',
-        );
+        throw new Error('animation-max-export-frames');
       }
     }
 
@@ -1284,7 +1280,6 @@ export default function DualMapViewer() {
 
   const mapAnimationErrorCode = (code: string): string => {
     if (code === 'animation-max-export-frames') return t('animationMaxExportFramesError');
-    if (code === 'animation-max-playback-frames') return t('animationMaxPlaybackFramesError');
     if (code === 'animation-export-too-few-frames') return t('animationExportTooFewFramesError');
     if (code === 'animation-custom-future-end') return t('animationCustomFutureEndError');
     if (code === 'animation-custom-too-short') return t('animationCustomTooShortError');
