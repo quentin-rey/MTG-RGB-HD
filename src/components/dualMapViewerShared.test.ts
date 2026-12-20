@@ -7,6 +7,7 @@ import {
   computeLayerBlendState,
   computeLayerFilterValues,
   DEFAULT_ACTIVE_LAYERS,
+  getDefaultExportKinds,
   isHdEnhancementActive,
   NO_HD_PREVIEW,
   RGB_SATURATION_CEILING,
@@ -221,5 +222,29 @@ describe('computeLayerFilterValues', () => {
     const values = computeLayerFilterValues({ ...base, rgbVisFusion: true, rgbSaturation: 1, visBrightness: 1.8, visContrast: 2 });
     expect(values.visFusionBrightness).toBe(2);
     expect(values.visFusionContrast).toBe(2.4);
+  });
+});
+
+describe('getDefaultExportKinds', () => {
+  const layers = (rgb: boolean, vis: boolean, ir: boolean): ActiveLayers => ({ rgb, vis, ir });
+
+  it('ticks every available kind by day', () => {
+    expect(getDefaultExportKinds(layers(true, true, true), false)).toEqual(['vis', 'rgb', 'ir', 'hd', 'sandwich', 'hybrid']);
+    expect(getDefaultExportKinds(layers(true, true, false), false)).toEqual(['vis', 'rgb', 'hd']);
+  });
+
+  it('ticks only the composite of the active layers at night', () => {
+    const cases: [ActiveLayers, string[]][] = [
+      [layers(true, false, false), ['rgb']],
+      [layers(false, true, false), ['vis']],
+      [layers(false, false, true), ['ir']],
+      [layers(true, true, false), ['hd']],
+      [layers(false, true, true), ['sandwich']],
+      [layers(true, false, true), ['ir']],
+      [layers(true, true, true), ['hybrid']],
+    ];
+    for (const [active, expected] of cases) {
+      expect(getDefaultExportKinds(active, true), JSON.stringify(active)).toEqual(expected);
+    }
   });
 });

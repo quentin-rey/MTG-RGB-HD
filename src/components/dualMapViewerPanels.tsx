@@ -2817,3 +2817,38 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
     </div>
   );
 }
+type ErrorToastProps = {
+  message: string;
+  onDismiss: () => void;
+  t: Translator;
+  theme: UiTheme;
+};
+
+/**
+ * An error stays until it is dismissed, unlike the share toast: the user has to be able to read
+ * it. It replaced `window.alert`, which blocked the page and ignored the theme.
+ */
+export function ErrorToast(props: ErrorToastProps) {
+  const { message, onDismiss, t, theme } = props;
+  const isLight = theme === 'light';
+
+  return (
+    <div
+      role="alert"
+      data-testid="app-error"
+      className={`fixed left-1/2 -translate-x-1/2 top-3 sm:top-24 z-[620] w-[calc(100%-2rem)] max-w-md flex items-start gap-3 pl-4 pr-2 py-2.5 text-sm rounded-md border shadow-xl backdrop-blur-md ${
+        themedClass(isLight, 'bg-red-50/95 border-red-300 text-red-900', 'bg-red-950/85 border-red-400/40 text-red-100')
+      }`}
+    >
+      <span className="flex-1 pt-0.5">{message}</span>
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label={t('close')}
+        className={`shrink-0 rounded p-1 ${themedClass(isLight, 'hover:bg-red-100', 'hover:bg-white/10')}`}
+      >
+        <X className="w-4 h-4" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}

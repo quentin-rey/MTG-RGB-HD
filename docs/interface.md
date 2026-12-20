@@ -62,6 +62,13 @@
     without revoking the one it replaces, or the blobs leak for the rest of
     the session.
 
+- **`ErrorToast`** — export, animation and range errors. Fixed at the top,
+  above every modal (`z-[620]`), `role="alert"`, and it stays until the
+  user closes it or tries again; `window.alert` used to block the page. On
+  small screens it sits over the header (`top-3`) so it leaves the export
+  window readable. Its `data-testid="app-error"` is what
+  `scripts/export-composite.ts` watches for: keep it.
+
 ## Mobile layout gotchas
 
 The header (`DualMapViewer.tsx`) wraps onto multiple rows below `sm:` — it

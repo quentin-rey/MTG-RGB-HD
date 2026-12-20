@@ -317,14 +317,17 @@ async function main() {
       if (msg.type() === 'error') console.error('  [console]', msg.text());
     });
 
-    // The app reports failures with window.alert, which Playwright dismisses silently by default:
-    // without this, a failed render would just look like a download that never comes.
+    // The app reports failures in its error banner (ErrorToast): without watching for it, a failed
+    // render would just look like a download that never comes. Matched by test id, not by role:
+    // the map's "imagery unavailable" banner is an alert too, and does not stop an animation.
     let appError: string | null = null;
-    page.on('dialog', (dialog) => {
-      appError = dialog.message();
-      void dialog.dismiss();
-    });
-    const failIfAppErrored = () => {
+    const errorBanner = page.getByTestId('app-error');
+    const checkAppError = async () => {
+      if (appError) return;
+      if (await errorBanner.count() > 0) appError = (await errorBanner.first().textContent())?.trim() || 'unknown error';
+    };
+    const failIfAppErrored = async () => {
+      await checkAppError();
       if (appError) throw new Error(`the app reported: ${appError}`);
     };
 
@@ -346,14 +349,14 @@ async function main() {
     try {
       const ready = page.getByLabel('Mettre en pause').waitFor({ timeout: timeoutMs });
       while (true) {
-        failIfAppErrored();
+        await failIfAppErrored();
         const done = await Promise.race([ready.then(() => true), page.waitForTimeout(1000).then(() => false)]);
         if (done) break;
       }
     } finally {
       clearInterval(progressTimer);
     }
-    failIfAppErrored();
+    await failIfAppErrored();
 
     const skipped = await page.getByText(/créneau\(x\) sans image/).textContent().catch(() => null);
     if (skipped) console.log(`  Note: ${skipped.trim()} (MTG published no image for those slots)`);
@@ -366,6 +369,7 @@ async function main() {
       downloadPromise,
       new Promise<never>((_, reject) => {
         const timer = setInterval(() => {
+          void checkAppError();
           if (appError) {
             clearInterval(timer);
             reject(new Error(`the app reported: ${appError}`));
