@@ -61,6 +61,7 @@ import {
   HelpModal,
   InfoModal,
   Map2ControlBar,
+  ImageryUnavailableBanner,
   Map2TitleBadge,
   PlaybackExitModal,
   TimeDock,
@@ -930,6 +931,7 @@ export default function DualMapViewer() {
     isNightIrFallbackActive,
     isRgbVisOnlyMode,
     rgbVisOnlyNightBrightness,
+    isImageryUnavailable,
     isMapLoading,
     loadingProgress,
     loadingTileCount,
@@ -937,6 +939,7 @@ export default function DualMapViewer() {
     departmentsDataRef,
     map2Instance,
     map2Ref,
+    retryImagery,
     solarElevation,
   } = useDualMapLeaflet({
     autoReduceVisAtNight,
@@ -2495,6 +2498,10 @@ export default function DualMapViewer() {
             t={t}
             theme={resolvedTheme}
           />
+
+          {isImageryUnavailable && !isMapLoading && playbackUrls.length === 0 && (
+            <ImageryUnavailableBanner onRetry={retryImagery} t={t} theme={resolvedTheme} />
+          )}
 
           {isMapLoading && !isBackgroundRefresh && playbackUrls.length === 0 && (
             <div className="absolute inset-x-0 top-20 sm:top-24 z-[430] pointer-events-none flex justify-center px-3">
