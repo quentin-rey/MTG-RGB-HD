@@ -1,8 +1,9 @@
 import express from 'express';
 import path from 'path';
-import { createServer as createViteServer } from 'vite';
 
-const PORT = 3000;
+// Where the app lives, on GitHub Pages and here: keep equal to `base` in vite.config.ts.
+const BASE_PATH = '/MTG-RGB-HD/';
+const PORT = Number(process.env.PORT) || 3000;
 // Loopback unless asked otherwise. This used to listen on every interface with a blanket
 // `Access-Control-Allow-Origin: *`, so while `npm run dev` was running, any web page open in the
 // browser — and any device on the local network — could read the files Vite serves from the
@@ -15,7 +16,10 @@ const HOST = process.env.HOST ?? '127.0.0.1';
 async function startServer() {
   const app = express();
 
+  // `npm run build` replaces NODE_ENV by "production" in the bundle, so the built server always
+  // serves dist/ and never loads Vite, which is a development dependency.
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -23,10 +27,12 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
-    app.use((req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+    app.get('/', (_req, res) => {
+      res.redirect(BASE_PATH);
     });
+    // No fallback to index.html: the app has no client-side routes, and answering a missing script
+    // with HTML is what hid a build whose every asset was being requested under the wrong path.
+    app.use(BASE_PATH, express.static(distPath));
   }
 
   const server = app.listen(PORT, HOST);
@@ -38,7 +44,7 @@ async function startServer() {
   // to write and hard to notice.
   server.on('listening', () => {
     const where = HOST === '127.0.0.1' || HOST === 'localhost' ? 'localhost' : HOST;
-    console.log(`Server running on http://${where}:${PORT}`);
+    console.log(`Server running on http://${where}:${PORT}${BASE_PATH}`);
   });
 
   // `listen` reports its failures on the server object rather than by throwing: without a handler
