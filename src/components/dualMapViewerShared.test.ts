@@ -1,0 +1,175 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  ARCHIVE_START,
+  clampAdjustment,
+  computeLayerBlendState,
+  DEFAULT_ACTIVE_LAYERS,
+  sanitizeActiveLayers,
+  sanitizeMapOptions,
+  sanitizeUtcDateValue,
+  sanitizeUtcMinuteValue,
+  type ActiveLayers,
+  type MapOptions,
+} from './dualMapViewerShared';
+
+describe('sanitizeActiveLayers', () => {
+  it('keeps a valid combination', () => {
+    expect(sanitizeActiveLayers({ rgb: false, vis: true, ir: true })).toEqual({ rgb: false, vis: true, ir: true });
+  });
+
+  // `null` in storage used to crash the app on every reload.
+  it.each([null, undefined, 'rgb', 42, [], {}, { rgb: 'yes', vis: 1 }, { rgb: false, vis: false, ir: false }])(
+    'falls back to the default layers for %j',
+    (input) => {
+      expect(sanitizeActiveLayers(input)).toEqual(DEFAULT_ACTIVE_LAYERS);
+    },
+  );
+
+  it('returns a copy, never the shared default object', () => {
+    expect(sanitizeActiveLayers(null)).not.toBe(DEFAULT_ACTIVE_LAYERS);
+  });
+});
+
+describe('sanitizeMapOptions', () => {
+  const defaults: MapOptions = {
+    bordersOpacity: 0.6,
+    cityDensity: 1,
+    franceDepartmentsOpacity: 0.4,
+    showBorders: true,
+    showCities: false,
+    showFranceDepartments: false,
+  };
+
+  it.each([null, 'x', 7])('returns the defaults for %j', (input) => {
+    expect(sanitizeMapOptions(input, defaults)).toEqual(defaults);
+  });
+
+  it('clamps numbers, ignores wrong types and keeps valid values', () => {
+    expect(sanitizeMapOptions({
+      bordersOpacity: 4,
+      cityDensity: -1,
+      franceDepartmentsOpacity: 'abc',
+      showBorders: 'false',
+      showCities: true,
+    }, defaults)).toEqual({ ...defaults, bordersOpacity: 1, cityDensity: 0.2, showCities: true });
+  });
+});
+
+describe('UTC date and time values', () => {
+  it('accepts a real slot inside the archive', () => {
+    expect(sanitizeUtcMinuteValue('2026-12-19T12:00')).toBe('2026-12-19T12:00');
+    expect(sanitizeUtcMinuteValue(ARCHIVE_START)).toBe(ARCHIVE_START);
+    expect(sanitizeUtcDateValue('2026-02-28')).toBe('2026-02-28');
+  });
+
+  // The pattern alone lets these through, and Date silently rolls them into another day.
+  it.each(['2026-02-31T12:00', '2026-12-19T25:00', '2026-12-19T12:99'])('rejects the impossible instant %s', (value) => {
+    expect(sanitizeUtcMinuteValue(value)).toBeNull();
+  });
+
+  it.each([null, 12, '', '2026-12-19', '2026-12-19 12:00', '2026-12-19T12:00:00', '2024-09-23T01:50'])(
+    'rejects %j',
+    (value) => {
+      expect(sanitizeUtcMinuteValue(value)).toBeNull();
+    },
+  );
+
+  it.each([null, '2026-02-30', '2024-09-22', '19-12-2026'])('rejects the date %j', (value) => {
+    expect(sanitizeUtcDateValue(value)).toBeNull();
+  });
+});
+
+describe('clampAdjustment', () => {
+  it('keeps values within the slider range', () => {
+    expect(clampAdjustment('visBrightness', 99)).toBe(1.8);
+    expect(clampAdjustment('rgbSaturation', 0)).toBe(0.5);
+    expect(clampAdjustment('visContrast', 1.3)).toBe(1.3);
+  });
+});
+
+const COMBINATIONS: Array<[string, ActiveLayers]> = [
+  ['RGB', { rgb: true, vis: false, ir: false }],
+  ['VIS', { rgb: false, vis: true, ir: false }],
+  ['IR', { rgb: false, vis: false, ir: true }],
+  ['RGB+VIS', { rgb: true, vis: true, ir: false }],
+  ['RGB+IR', { rgb: true, vis: false, ir: true }],
+  ['VIS+IR', { rgb: false, vis: true, ir: true }],
+  ['RGB+VIS+IR', { rgb: true, vis: true, ir: true }],
+];
+
+const blend = (activeLayers: ActiveLayers, solarElevation: number) => computeLayerBlendState({
+  activeLayers,
+  rgbHdOpacity: 0.6,
+  sandwichOpacity: 0.4,
+  autoReduceVisAtNight: true,
+  solarElevation,
+});
+
+describe('computeLayerBlendState', () => {
+  // Below 1.5° every combination with RGB or VIS shows raw IR, since those layers are black at
+  // night (#71). IR alone already is IR.
+  it.each(COMBINATIONS)('%s switches to the IR base exactly below 1.5°', (_name, layers) => {
+    const expectedDay = layers.rgb ? 'rgb' : layers.vis ? 'vis' : 'ir';
+    expect(blend(layers, 1.5).baseLayer).toBe(expectedDay);
+    expect(blend(layers, 1.49).baseLayer).toBe('ir');
+    expect(blend(layers, 1.49).shouldPreferIrBaseAtNight).toBe(layers.rgb || layers.vis);
+  });
+
+  // Recorded from the renderers as of December 2026, which both the live map and the export use.
+  // A change here changes what people see: check it on the map at the same elevations.
+  it('gives the same blend as before for every combination, from day to night', () => {
+    const rows = COMBINATIONS.flatMap(([name, layers]) => [30, 5, 1.5, 1.49, -10].map((elevation) => {
+      const state = blend(layers, elevation);
+      const round = (value: number) => Number(value.toFixed(3));
+      return [
+        `${name} @ ${elevation}°`,
+        `base=${state.baseLayer}`,
+        `visOverlay=${state.isVisOverlayEnabled ? round(state.currentVisOverlayOpacity) : 'off'}`,
+        `irOverlay=${state.isIrOverlayEnabled ? 'on' : 'off'}`,
+        `cloudOnlyIr=${state.isCloudOnlyIrMode ? round(state.effectiveCloudOnlyIrOpacity) : 'off'}`,
+        `floor=${round(state.cloudOnlyIrNightFloor)}`,
+        `rgbBrightness=${round(state.rgbVisOnlyNightBrightness)}`,
+      ].join(' ');
+    }));
+    expect(rows).toMatchInlineSnapshot(`
+      [
+        "RGB @ 30° base=rgb visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "RGB @ 5° base=rgb visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "RGB @ 1.5° base=rgb visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "RGB @ 1.49° base=ir visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "RGB @ -10° base=ir visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "VIS @ 30° base=vis visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "VIS @ 5° base=vis visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "VIS @ 1.5° base=vis visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "VIS @ 1.49° base=ir visOverlay=0.4 irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "VIS @ -10° base=ir visOverlay=0.4 irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "IR @ 30° base=ir visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "IR @ 5° base=ir visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "IR @ 1.5° base=ir visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "IR @ 1.49° base=ir visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "IR @ -10° base=ir visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "RGB+VIS @ 30° base=rgb visOverlay=0.6 irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "RGB+VIS @ 5° base=rgb visOverlay=0.6 irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "RGB+VIS @ 1.5° base=rgb visOverlay=0.6 irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=0.813",
+        "RGB+VIS @ 1.49° base=ir visOverlay=0.6 irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=0.812",
+        "RGB+VIS @ -10° base=ir visOverlay=0.6 irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=0.55",
+        "RGB+IR @ 30° base=rgb visOverlay=off irOverlay=on cloudOnlyIr=0.4 floor=0 rgbBrightness=1",
+        "RGB+IR @ 5° base=rgb visOverlay=off irOverlay=on cloudOnlyIr=0.4 floor=0.222 rgbBrightness=1",
+        "RGB+IR @ 1.5° base=rgb visOverlay=off irOverlay=on cloudOnlyIr=1 floor=1 rgbBrightness=1",
+        "RGB+IR @ 1.49° base=ir visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "RGB+IR @ -10° base=ir visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "VIS+IR @ 30° base=vis visOverlay=off irOverlay=on cloudOnlyIr=0.4 floor=0 rgbBrightness=1",
+        "VIS+IR @ 5° base=vis visOverlay=off irOverlay=on cloudOnlyIr=0.667 floor=0.667 rgbBrightness=1",
+        "VIS+IR @ 1.5° base=vis visOverlay=off irOverlay=on cloudOnlyIr=1 floor=1 rgbBrightness=1",
+        "VIS+IR @ 1.49° base=ir visOverlay=0.166 irOverlay=off cloudOnlyIr=off floor=1 rgbBrightness=1",
+        "VIS+IR @ -10° base=ir visOverlay=0 irOverlay=off cloudOnlyIr=off floor=1 rgbBrightness=1",
+        "RGB+VIS+IR @ 30° base=rgb visOverlay=0.6 irOverlay=on cloudOnlyIr=0.4 floor=0 rgbBrightness=1",
+        "RGB+VIS+IR @ 5° base=rgb visOverlay=0.273 irOverlay=on cloudOnlyIr=0.4 floor=0.222 rgbBrightness=1",
+        "RGB+VIS+IR @ 1.5° base=rgb visOverlay=0.148 irOverlay=on cloudOnlyIr=1 floor=1 rgbBrightness=1",
+        "RGB+VIS+IR @ 1.49° base=ir visOverlay=0.148 irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "RGB+VIS+IR @ -10° base=ir visOverlay=0 irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+      ]
+    `);
+  });
+});
