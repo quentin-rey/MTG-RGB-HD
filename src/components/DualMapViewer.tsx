@@ -53,6 +53,7 @@ import {
 const isWmsCorsBlocked = (error: unknown) => error instanceof Error && error.message === WMS_CORS_BLOCKED;
 import { useDualMapLeaflet } from './useDualMapLeaflet';
 import {
+  ErrorToast,
   ExportModal,
   HeaderInfoButton,
   HeaderOverflowButton,
@@ -545,6 +546,8 @@ export default function DualMapViewer() {
   } = useViewerPanelsState();
 
   const { shareToastMessage, setShareToastMessage, copyShareLink } = useShareLink();
+  // Errors stay on screen until dismissed (ErrorToast); a new attempt clears the last one.
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const {
     autoReduceVisAtNight,
@@ -1377,12 +1380,13 @@ export default function DualMapViewer() {
 
   const startPlayback = async () => {
     if (!map2Instance.current || !map2Ref.current) return;
+    setErrorMessage(null);
 
     let frames: string[];
     try {
       frames = buildAnimationFrameTimes(playbackRangeSpec, MAX_ANIMATION_PLAYBACK_FRAMES);
     } catch (error) {
-      window.alert(mapAnimationErrorCode((error as Error).message));
+      setErrorMessage(mapAnimationErrorCode((error as Error).message));
       return;
     }
 
@@ -1512,7 +1516,7 @@ export default function DualMapViewer() {
       const message = error instanceof Error && error.message === WMS_TIME_UNAVAILABLE
         ? t('playbackNoImagery')
         : isWmsCorsBlocked(error) ? t('exportCorsBlocked') : t('playbackPrepareFailed');
-      window.alert(message);
+      setErrorMessage(message);
     }
   };
 
@@ -1562,6 +1566,7 @@ export default function DualMapViewer() {
     if (!cached || cached.blobs.length === 0 || isDownloadingPlayback) return;
     if (!map2Instance.current || !map2Ref.current) return;
 
+    setErrorMessage(null);
     setPlaybackDownloadFormat(format);
     setPlaybackDownloadProgress(0);
     try {
@@ -1630,7 +1635,7 @@ export default function DualMapViewer() {
       const message = error instanceof Error && error.message === 'webm-unsupported'
         ? t('animationExportWebmUnsupported')
         : isWmsCorsBlocked(error) ? t('exportCorsBlocked') : t('animationExportFailed');
-      window.alert(message);
+      setErrorMessage(message);
     } finally {
       setPlaybackDownloadFormat(null);
       setPlaybackDownloadProgress(0);
@@ -1920,6 +1925,7 @@ export default function DualMapViewer() {
     const base = buildBaseExportOptions();
     if (!base) return;
     if (requestedKinds.length === 0) return;
+    setErrorMessage(null);
     setIsExporting(true);
     setDownloadProgress(0);
 
@@ -1934,7 +1940,7 @@ export default function DualMapViewer() {
     } catch (err) {
       console.error('Export failed:', err);
       const isTimeUnavailable = err instanceof Error && err.message === WMS_TIME_UNAVAILABLE;
-      alert(
+      setErrorMessage(
         isWmsCorsBlocked(err) ? t('exportCorsBlocked')
           : isTimeUnavailable ? t('exportTimeUnavailable') : t('exportFailedAlert'),
       );
@@ -2553,6 +2559,10 @@ export default function DualMapViewer() {
         }`}>
           {shareToastMessage}
         </div>
+      )}
+
+      {errorMessage && (
+        <ErrorToast message={errorMessage} onDismiss={() => setErrorMessage(null)} t={t} theme={resolvedTheme} />
       )}
 
       <ExportModal

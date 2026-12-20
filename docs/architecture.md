@@ -56,6 +56,10 @@ The app is not split by "feature folders" — it's split by **concern**, with
   `DualMapViewer.tsx`'s `shareCurrentView`, since building it means reading
   ~30 fields of state that live in several different hooks; only the
   clipboard/toast mechanics were worth extracting.
+  Errors do not use it: they go to `errorMessage` in `DualMapViewer.tsx` and
+  show in `ErrorToast` (`role="alert"`), which stays until dismissed and is
+  cleared when the user tries again. Don't use `window.alert`: it blocks the
+  page and ignores the theme.
 - **`i18n.ts`** — flat FR/EN string dictionaries plus `getTranslator`; no i18n
   framework, just a keyed lookup object.
 
