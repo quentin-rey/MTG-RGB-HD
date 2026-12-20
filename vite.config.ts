@@ -20,6 +20,12 @@ export default defineConfig(() => {
       },
     },
     server: {
+      // The dev server answers with any file of the project root, and the Markdown files there include
+      // private notes that git ignores. This list replaces Vite's default one instead of adding to
+      // it: everything before '*.md' is that default, and dropping it exposes .git and .env.
+      fs: {
+        deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', '*.md'],
+      },
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify: file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
