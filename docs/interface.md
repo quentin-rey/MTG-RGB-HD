@@ -118,6 +118,11 @@ that sliver. Leaflet itself already sets the correct `touch-action` on the
 map container via its own CSS (`leaflet-touch-drag`/`leaflet-touch-zoom`),
 so there was nothing to change there.
 
+The "Images indisponibles" banner (`ImageryUnavailableBanner`) takes the
+loading indicator's place at the top of the map on desktop, but is centred
+vertically below `sm:`: at the top it covered the layer and zoom buttons,
+and unlike the indicator it takes clicks ("Réessayer").
+
 ## Styling
 
 Tailwind CSS v4 via the `@tailwindcss/vite` plugin (no `tailwind.config.js` —
