@@ -9,6 +9,7 @@ import { stubImagery, viewLink } from './wms';
  * The GEO button switches to it, a layer button switches back to the composite.
  */
 const GEOCOLOUR = 'mtg_fd:rgb_geocolour';
+const FIRETEMP = 'mtg_fd:rgb_firetemperature';
 const VIEW = {
   language: 'fr',
   mapOptions: { showBorders: false, showCities: false, showFranceDepartments: false },
@@ -46,8 +47,15 @@ test('the GEO button shows GeoColour alone, and a layer button goes back', async
 });
 
 // Rule 1: the export renders like the map, night included. GeoColour has no night fallback.
+// Fires stay on: like borders and cities, they are drawn over every product, GeoColour included.
 test('a GeoColour export at night matches the map', async ({ page }) => {
-  await open(page, { currentTime: '2026-12-19T22:00', baseProduct: 'geocolour', activeLayers: { rgb: true, vis: true, ir: false } });
+  const wms = await open(page, {
+    currentTime: '2026-12-19T22:00',
+    baseProduct: 'geocolour',
+    activeLayers: { rgb: true, vis: true, ir: false },
+    fireHotspotEnabled: true,
+  });
+  await expect.poll(() => wms.requests().some((request) => request.layer === FIRETEMP)).toBe(true);
   await expect(page.getByText(/Chargement des tuiles/)).toHaveCount(0);
   await expect(page.getByText(/Affiché en IR/)).toHaveCount(0);
   await page.waitForTimeout(600);
@@ -78,7 +86,7 @@ test('a link chooses the product, and a link made before products shows the comp
   await expect(page.getByRole('button', { name: 'RGB', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('a GeoColour animation asks for compact images', async ({ page }) => {
+test('a GeoColour animation asks for compact images, and the product is locked while it plays', async ({ page }) => {
   const wms = await open(page, { currentTime: '2026-12-19T12:00', baseProduct: 'geocolour', activeLayers: { rgb: true, vis: true, ir: false } });
   const mark = wms.imageRequests();
   await page.getByRole('button', { name: 'Animation', exact: true }).click();
@@ -87,4 +95,9 @@ test('a GeoColour animation asks for compact images', async ({ page }) => {
   const frames = wms.requests().slice(mark).filter((request) => request.width > 256);
   expect(frames.length).toBeGreaterThan(0);
   expect(frames.every((request) => request.layer === GEOCOLOUR && request.format === 'image/vnd.jpeg-png'), JSON.stringify(frames)).toBe(true);
+
+  // Rule 8: the product cannot change under a running animation, the GEO button sits in the inert bar.
+  const geoIsInert = await page.getByRole('button', { name: 'GEO', exact: true })
+    .evaluate((element) => element.closest('[inert]') !== null);
+  expect(geoIsInert).toBe(true);
 });
