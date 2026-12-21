@@ -6,7 +6,9 @@
   brightness/contrast, RGB saturation, HD-enhancement parameters and presets,
   sandwich/HD opacity, IR style, night auto-reduce), each field persisted to
   `localStorage` under its own `STORAGE_KEYS` entry, with `resetAdjustments`
-  / `resetHdEnhancement` helpers.
+  / `resetHdEnhancement` helpers. The overlay opacities live in
+  `DualMapViewer.tsx` (one record, not one number each); its own
+  `resetAdjustments` wraps the hook's and puts them back to their defaults.
 - **`useViewerPanelsState.ts`** — generic open/close + click-outside/Escape
   handling for the six modal/panel surfaces (adjustments, export,
   overlays, help, info, header overflow menu).

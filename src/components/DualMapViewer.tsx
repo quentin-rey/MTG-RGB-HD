@@ -599,7 +599,7 @@ export default function DualMapViewer() {
     hdEnhanceStrength,
     irStyle,
     resetHdEnhancement,
-    resetAdjustments,
+    resetAdjustments: resetImageAdjustments,
     rgbHdOpacity,
     rgbSaturation,
     sandwichOpacity,
@@ -626,6 +626,12 @@ export default function DualMapViewer() {
     visBrightness,
     visContrast,
   } = useImageAdjustments();
+  // The fire opacity is one of the image adjustments; the overlay opacities next to it in the
+  // overlays panel go back to their defaults with it.
+  const resetAdjustments = () => {
+    resetImageAdjustments();
+    setOverlayOpacity(sanitizeOverlayOpacity(undefined));
+  };
 
   // Once a shared view has been read into `sharedSnapshot` (above), strip the `view` query param
   // from the address bar so it stops being the source of truth: without this, `initialMapView`

@@ -126,7 +126,7 @@ test('rain is drawn at its opacity, the same on the map and in the export', asyn
   expect(maxChannelGap(screen, exported), `map ${screen.join(', ')}, export ${exported.join(', ')}`).toBeLessThanOrEqual(3);
 });
 
-test('the rain opacity slider moves the layer and is kept for the next visit', async ({ page }) => {
+test('the rain opacity slider moves the layer, is kept, and resets with the adjustments', async ({ page }) => {
   await open(page, { currentTime: '2026-12-19T12:00', overlays: ['precipitation'], activeLayers: { rgb: true, vis: false, ir: false } });
   const layer = page.locator('.overlay-precipitation-layer-tiles');
   const layerOpacity = () => layer.evaluate((element) => Number(getComputedStyle(element).opacity));
@@ -136,4 +136,9 @@ test('the rain opacity slider moves the layer and is kept for the next visit', a
   await page.getByLabel('Opacité (Pluie)').fill('0.9');
   await expect.poll(layerOpacity).toBeCloseTo(0.9, 2);
   await expect.poll(() => page.evaluate(() => localStorage.getItem('mtg_overlay_opacity'))).toContain('"precipitation":0.9');
+
+  // Resetting the adjustments (R) puts it back to its default, like the fire opacity.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('r');
+  await expect.poll(layerOpacity).toBeCloseTo(0.6, 2);
 });
