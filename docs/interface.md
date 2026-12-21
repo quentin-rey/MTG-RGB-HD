@@ -38,7 +38,7 @@
     re-opens it, since the button sits outside the modal's ref).
   - Every control inside `AdjustmentsPanel` must be gated on exactly the
     `activeLayers` combination(s) it has a visible effect for — check which
-    CSS class (in `useDualMapLeaflet.ts`'s `createSecondaryBaseLayer`/
+    CSS class (in `map/wmsLayers.ts`'s `createSecondaryBaseLayer`/
     `createVisOverlayLayer`) or `computeLayerBlendState()` branch actually
     consumes the control's value before adding it ungated. Two sliders
     (VIS contrast/brightness) used to render unconditionally and had zero

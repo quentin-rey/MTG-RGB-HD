@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, Clock, Download, Film, History, Loader2, Pause, Play, RefreshCw, Square, Wrench } from 'lucide-react';
 
+import { GIF_COLOR_CHOICES, GIF_FINAL_PAUSE_CHOICES } from '../animationSettings';
 import { ARCHIVE_START_DATE, themedClass } from '../dualMapViewerShared';
 import type { AnimationPreset } from '../shareSnapshot';
 import type { Translator } from '../i18n';
 import type { UiTheme } from './modal';
-
-/** Final-frame pauses a GIF can end on, in ms. */
-const GIF_FINAL_PAUSE_CHOICES = [100, 500, 1000, 2000] as const;
 
 type TimeDockProps = {
   autoUpdateEnabled: boolean;
@@ -586,7 +584,7 @@ export function TimeDock(props: TimeDockProps) {
                       }`}>
                         <p className={themedClass(isLight, 'text-slate-500', 'text-slate-500')}>{t('playbackFileSettingsHint')}</p>
                         {([
-                          [t('animationGifColorCount'), [64, 128, 256], gifColorCount, (v: number) => onGifColorCountChange(v as 64 | 128 | 256), (v: number) => String(v)],
+                          [t('animationGifColorCount'), GIF_COLOR_CHOICES, gifColorCount, (v: number) => onGifColorCountChange(v as 64 | 128 | 256), (v: number) => String(v)],
                         ] as const).map(([label, choices, value, onChange, render]) => (
                           <div key={label} className="flex items-center justify-between gap-2">
                             <span className="truncate">{label}</span>

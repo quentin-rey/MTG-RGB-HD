@@ -4,7 +4,8 @@
 
 - **`dualMapExport.ts`** — the export's public API, re-exported from
   `export/`: `renderFrames.ts` (frames, stills, previews, animation frames),
-  `wmsImage.ts` (WMS image URLs, loading with retries, failure diagnosis),
+  `wmsImage.ts` (loading with retries, failure diagnosis; the URLs come from
+  `wmsUrl.ts`, shared with the map),
   `exportOverlay.ts` (badges and watermark), `hdEnhancement.ts`,
   `encodeGif.ts` and `encodeWebm.ts`. A canvas-based export pipeline,
   independent of the live Leaflet maps. Builds WMS image requests directly

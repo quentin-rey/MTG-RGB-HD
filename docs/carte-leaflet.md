@@ -5,8 +5,13 @@
   imperative Leaflet wired through `useRef`/`useEffect`, no react-leaflet).
   Handles WMS tile layer creation/updates per active layer combination,
   border/department/city overlays, tile loading progress tracking, and the
-  hybrid-mode LRU canvas cache for cloud-only IR compositing
-  (`hybridTileCacheRef`, capped at 320 tiles via `hybridTileCacheOrderRef`).
+  LRU caches of computed canvas tiles. What does not need the hook's state is
+  in `map/`: `wmsLayers.ts` (the WMS tile layers), `cloudOnlyLayer.ts` and
+  `fireLayer.ts` (the canvas layers, built with the cache they use),
+  `canvasTiles.ts` (their requests, retry and cancellation), `tileCache.ts`
+  (`TileCache`, 320 tiles per layer) and `cityLabels.ts` (which cities show,
+  and their labels). Tile counting, retries and the loading indicator stay in
+  the hook. Canvas tiles and the export share `buildWmsUrl` (`wmsUrl.ts`).
 
   Overlay data is loaded **on first activation only** (`bordersDataRef`,
   `departmentsDataRef`, `cityLoadPromiseRef`, all promises so an export can
