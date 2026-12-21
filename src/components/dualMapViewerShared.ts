@@ -499,6 +499,30 @@ export function readStoredString(key: string, fallback: string): string {
   }
 }
 
+/** A city label's screen box, from its dot at `x`, `y` (pixels at the map's zoom). */
+export type LabelBox = { left: number; top: number; right: number; bottom: number };
+
+/**
+ * Where a city's dot and name take room, estimated without measuring text: the name runs right of
+ * the dot. The font size is the export's, a pixel larger than the map's, and an average glyph is
+ * taken as 0.58 em, wide enough for the capitals and hyphens of names like Clermont-Ferrand. The box
+ * covers both renderers, the map drawing the name a little under the dot, the export beside it.
+ */
+export function estimateCityLabelBox(x: number, y: number, name: string, zoom: number): LabelBox {
+  const fontPx = zoom >= 8 ? 13 : zoom >= 6 ? 12 : 11;
+  return {
+    left: x - 3,
+    top: y - fontPx * 0.7,
+    right: x + 4 + name.length * fontPx * 0.58,
+    bottom: y + fontPx * 1.1,
+  };
+}
+
+/** Whether two label boxes overlap, `gap` pixels of air required between them. */
+export function labelBoxesOverlap(a: LabelBox, b: LabelBox, gap = 4): boolean {
+  return a.left < b.right + gap && b.left < a.right + gap && a.top < b.bottom + gap && b.top < a.bottom + gap;
+}
+
 export function readStoredJson<T>(key: string, fallback: T): T {
   try {
     const value = localStorage.getItem(key);

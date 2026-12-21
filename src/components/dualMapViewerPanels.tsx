@@ -489,8 +489,10 @@ export function TimeDock(props: TimeDockProps) {
     return () => window.removeEventListener('keydown', handleKeydown, { capture: true });
   }, []);
 
+  // Below `sm` the dock is nearly as wide as the screen: it stands clear of the attribution
+  // (© EUMETSAT, 17 px high in the bottom-right corner) instead of covering its top (UX-09).
   return (
-    <div className="absolute left-1/2 bottom-3 -translate-x-1/2 z-[420] w-[min(96vw,48rem)] pointer-events-auto">
+    <div data-testid="time-dock" className="absolute left-1/2 bottom-5 sm:bottom-3 -translate-x-1/2 z-[420] w-[min(96vw,48rem)] pointer-events-auto">
       <div className={`backdrop-blur-md border rounded-xl shadow-2xl px-2.5 py-2 sm:px-4 sm:py-3 ${
         themedClass(isLight, 'bg-white/95 border-slate-300/80', 'bg-black/65 border-white/15')
       }`}>
