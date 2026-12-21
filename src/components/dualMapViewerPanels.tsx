@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type * as React from 'react';
-import { ArrowLeftRight, Bug, CircleHelp, Clock, Download, Film, History, Info, Loader2, Minus, Monitor, Moon, Pause, Play, Plus, RefreshCw, Sliders, Square, Sun, Wrench, X } from 'lucide-react';
+import { ArrowLeftRight, Bug, CircleHelp, Clock, Download, Film, History, Info, Layers, Loader2, Minus, Monitor, Moon, Pause, Play, Plus, RefreshCw, Sliders, Square, Sun, Wrench, X } from 'lucide-react';
 
 import {
   type ActiveLayers,
@@ -10,6 +10,7 @@ import {
   getExportLabel,
   getExportKindLayers,
   getNightFallbackBase,
+  getDrawnOverlays,
   getSinglePanelTitle,
   isOverlayAvailableAt,
   type NightFallbackBase,
@@ -1113,8 +1114,8 @@ export function TimeDock(props: TimeDockProps) {
 
 /** The scale EUMETSAT draws the layer with (its GetLegendGraphic), so the colours read the same. */
 const OVERLAY_TEXT_KEYS = {
-  lightning: { label: 'overlayLightning', unit: 'overlayLightningUnit' },
-} as const satisfies Record<OverlayId, { label: string; unit: string }>;
+  lightning: { label: 'overlayLightning', unit: 'overlayLightningUnit', icon: '⚡', dotClass: 'bg-yellow-300' },
+} as const satisfies Record<OverlayId, { label: string; unit: string; icon: string; dotClass: string }>;
 
 const OVERLAY_LEGENDS: Record<OverlayId, { gradient: string; ticks: Array<{ at: number; label: string }> }> = {
   lightning: {
@@ -1170,10 +1171,6 @@ type AdjustmentsPanelProps = {
   irStyle: IrStyle;
   isOpen: boolean;
   mapOptions: MapOptions;
-  /** The time on screen: an overlay without an image then cannot be switched on. */
-  currentTime: string;
-  overlays: OverlayId[];
-  onOverlaysChange: (next: OverlayId[]) => void;
   onAutoReduceVisAtNightChange: (value: boolean) => void;
   onHdEnhanceEnabledChange: (value: boolean) => void;
   onHdEnhanceHighlightProtectionChange: (value: number) => void;
@@ -1225,9 +1222,6 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
     irStyle,
     isOpen,
     mapOptions,
-    currentTime,
-    overlays,
-    onOverlaysChange,
     onAutoReduceVisAtNightChange,
     onHdEnhanceEnabledChange,
     onHdEnhanceHighlightProtectionChange,
@@ -1369,40 +1363,6 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                   />
                 </div>
               )}
-              {OVERLAY_IDS.map((id) => {
-                const isAvailable = isOverlayAvailableAt(id, currentTime);
-                const isOn = overlays.includes(id);
-                const unavailableText = t('overlayUnavailableBefore').replace('{date}', formatArchiveStart(OVERLAYS[id].archiveStart));
-                return (
-                  <div key={id}>
-                    <label
-                      className={`flex items-center gap-2 text-sm transition-colors ${
-                        isAvailable
-                          ? `cursor-pointer ${themedClass(isLight, 'text-slate-700 hover:text-slate-900', 'text-slate-300 hover:text-white')}`
-                          : themedClass(isLight, 'text-slate-400', 'text-slate-500')
-                      }`}
-                      title={isAvailable ? undefined : unavailableText}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={isOn && isAvailable}
-                        disabled={!isAvailable}
-                        onChange={(e) => onOverlaysChange(sanitizeOverlays(
-                          e.target.checked ? [...overlays, id] : overlays.filter((other) => other !== id),
-                        ))}
-                        className="w-4 h-4 rounded-sm accent-blue-500"
-                      />
-                      {t(OVERLAY_TEXT_KEYS[id].label)}
-                    </label>
-                    {!isAvailable && (
-                      <div className={`pl-6 text-[11px] ${themedClass(isLight, 'text-slate-500', 'text-slate-400')}`}>
-                        {unavailableText}
-                      </div>
-                    )}
-                    {isOn && isAvailable && <OverlayLegend id={id} t={t} isLight={isLight} />}
-                  </div>
-                );
-              })}
             </div>
 
             {activeLayers.vis && (
@@ -1694,57 +1654,86 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
   );
 }
 
-type FireHotspotPanelProps = {
+type OverlaysPanelProps = {
+  /** The time on screen: an overlay without an image then cannot be switched on. */
+  currentTime: string;
   fireHotspotEnabled: boolean;
   fireHotspotMinBrightness: number;
   fireHotspotMinRedBlueDiff: number;
   fireHotspotOpacity: number;
-  fireHotspotRef: React.RefObject<HTMLDivElement | null>;
+  overlaysRef: React.RefObject<HTMLDivElement | null>;
   isOpen: boolean;
   onEnabledChange: (value: boolean) => void;
   onMinBrightnessChange: (value: number) => void;
   onMinRedBlueDiffChange: (value: number) => void;
   onOpacityChange: (value: number) => void;
+  onOverlaysChange: (next: OverlayId[]) => void;
   onToggle: () => void;
+  overlays: OverlayId[];
   t: Translator;
   theme: UiTheme;
 };
 
-export function FireHotspotPanel(props: FireHotspotPanelProps) {
+/**
+ * Everything laid over the imagery, in one button: fires, computed here from Fire Temperature
+ * RGB, and the `OVERLAYS` from EUMETSAT (lightning). One button whatever their number keeps the
+ * 375 px bar from growing with each new overlay. It turns blue while anything is drawn, with one
+ * dot per overlay on.
+ */
+export function OverlaysPanel(props: OverlaysPanelProps) {
   const {
+    currentTime,
     fireHotspotEnabled,
     fireHotspotMinBrightness,
     fireHotspotMinRedBlueDiff,
     fireHotspotOpacity,
-    fireHotspotRef,
+    overlaysRef,
     isOpen,
     onEnabledChange,
     onMinBrightnessChange,
     onMinRedBlueDiffChange,
     onOpacityChange,
+    onOverlaysChange,
     onToggle,
+    overlays,
     t,
     theme,
   } = props;
   const isLight = theme === 'light';
+  const drawnOverlays = getDrawnOverlays(overlays, currentTime);
+  const dots = [
+    ...(fireHotspotEnabled ? [{ key: 'fire', className: 'bg-orange-400' }] : []),
+    ...drawnOverlays.map((id) => ({ key: id, className: OVERLAY_TEXT_KEYS[id].dotClass })),
+  ];
+  const isAnythingOn = dots.length > 0;
+  const sectionClass = `pt-3 space-y-3 ${themedClass(isLight, 'border-t border-slate-200', 'border-t border-white/5')}`;
+  const labelClass = `flex items-center gap-2 text-sm font-medium cursor-pointer transition-colors ${themedClass(isLight, 'text-slate-800 hover:text-slate-950', 'text-slate-200 hover:text-white')}`;
 
   return (
-    <div ref={fireHotspotRef}>
+    <div ref={overlaysRef}>
       <button
         onClick={onToggle}
-        className={`flex items-center justify-center w-11 h-11 sm:w-8 sm:h-8 rounded-md border text-xs font-medium shadow-xl transition-colors backdrop-blur-md ${
-          fireHotspotEnabled
-            ? 'bg-orange-500 border-orange-500 text-white hover:bg-orange-600'
+        className={`relative flex items-center justify-center w-11 h-11 sm:w-8 sm:h-8 rounded-md border text-xs font-medium shadow-xl transition-colors backdrop-blur-md ${
+          isAnythingOn
+            ? 'bg-blue-500 border-blue-500 text-white hover:bg-blue-600'
             : themedClass(
               isLight,
               'bg-white/90 hover:bg-white border-slate-300 text-slate-700',
               'bg-black/60 hover:bg-black/80 border-white/10 text-white',
             )
-        } ${isOpen ? 'ring-2 ring-offset-1 ring-orange-400' : ''}`}
-        title={t('toggleFireHotspot')}
-        aria-pressed={fireHotspotEnabled}
+        } ${isOpen ? 'ring-2 ring-offset-1 ring-blue-400' : ''}`}
+        title={t('toggleOverlays')}
+        aria-label={t('overlaysTitle')}
+        aria-expanded={isOpen}
       >
-        🔥
+        <Layers className="w-4 h-4" aria-hidden="true" />
+        {isAnythingOn && (
+          <span className="absolute bottom-1 right-1 sm:bottom-0.5 sm:right-0.5 flex gap-0.5" data-testid="overlay-dots">
+            {dots.map((dot) => (
+              <span key={dot.key} className={`w-2 h-2 sm:w-1.5 sm:h-1.5 rounded-full ring-1 ring-white/80 ${dot.className}`} />
+            ))}
+          </span>
+        )}
       </button>
 
       {isOpen && (
@@ -1754,73 +1743,109 @@ export function FireHotspotPanel(props: FireHotspotPanelProps) {
           }`}
         >
           <div className={`flex items-center justify-between mb-3 pb-2 ${themedClass(isLight, 'border-b border-slate-200', 'border-b border-white/5')}`}>
-            <span className={`text-xs font-semibold tracking-wider uppercase ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('fireHotspotSectionTitle')}</span>
+            <span className={`text-xs font-semibold tracking-wider uppercase ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('overlaysTitle')}</span>
           </div>
 
-          <div className="space-y-4">
-            <p className={`text-[11px] leading-relaxed ${themedClass(isLight, 'text-slate-500', 'text-slate-500')}`}>{t('fireHotspotSectionHint')}</p>
-
-            <label className={`flex items-center gap-2 text-sm cursor-pointer transition-colors ${themedClass(isLight, 'text-slate-700 hover:text-slate-900', 'text-slate-300 hover:text-white')}`}>
-              <input
-                type="checkbox"
-                checked={fireHotspotEnabled}
-                onChange={(e) => onEnabledChange(e.target.checked)}
-                className="w-4 h-4 rounded-sm accent-orange-500"
-              />
-              {t('fireHotspotEnableLabel')}
-            </label>
+          <div className="space-y-3">
+            {/* The switches first, so every overlay shows on a phone without scrolling; the fire
+                thresholds, the long part, come after them. */}
+            <div className="space-y-3">
+              <label className={labelClass}>
+                <input
+                  type="checkbox"
+                  checked={fireHotspotEnabled}
+                  onChange={(e) => onEnabledChange(e.target.checked)}
+                  className="w-4 h-4 rounded-sm accent-orange-500"
+                />
+                <span aria-hidden="true">🔥</span>
+                {t('fireHotspotSectionTitle')}
+              </label>
+              {OVERLAY_IDS.map((id) => {
+                const isAvailable = isOverlayAvailableAt(id, currentTime);
+                const isOn = overlays.includes(id);
+                const unavailableText = t('overlayUnavailableBefore').replace('{date}', formatArchiveStart(OVERLAYS[id].archiveStart));
+                return (
+                  <div key={id} className="space-y-2">
+                    <label
+                      className={isAvailable ? labelClass : `flex items-center gap-2 text-sm font-medium ${themedClass(isLight, 'text-slate-400', 'text-slate-500')}`}
+                      title={isAvailable ? undefined : unavailableText}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isOn && isAvailable}
+                        disabled={!isAvailable}
+                        onChange={(e) => onOverlaysChange(sanitizeOverlays(
+                          e.target.checked ? [...overlays, id] : overlays.filter((other) => other !== id),
+                        ))}
+                        className="w-4 h-4 rounded-sm accent-blue-500"
+                      />
+                      <span aria-hidden="true">{OVERLAY_TEXT_KEYS[id].icon}</span>
+                      {t(OVERLAY_TEXT_KEYS[id].label)}
+                    </label>
+                    {!isAvailable && (
+                      <div className={`text-[11px] ${themedClass(isLight, 'text-slate-500', 'text-slate-400')}`}>{unavailableText}</div>
+                    )}
+                    {isOn && isAvailable && <OverlayLegend id={id} t={t} isLight={isLight} />}
+                  </div>
+                );
+              })}
+            </div>
 
             {fireHotspotEnabled && (
-              <div className="space-y-4">
-                <div>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className={themedClass(isLight, 'text-slate-500', 'text-slate-400')}>{t('fireHotspotOpacity')}</span>
-                    <span className={`font-mono ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{Math.round(fireHotspotOpacity * 100)}%</span>
+              <div className={sectionClass}>
+                <div className={`text-[11px] uppercase tracking-wide font-medium ${themedClass(isLight, 'text-slate-500', 'text-slate-400')}`}>{t('fireHotspotSectionTitle')}</div>
+                <p className={`text-[11px] leading-relaxed ${themedClass(isLight, 'text-slate-500', 'text-slate-500')}`}>{t('fireHotspotSectionHint')}</p>
+                <div className="space-y-4">
+                  <div>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span className={themedClass(isLight, 'text-slate-500', 'text-slate-400')}>{t('fireHotspotOpacity')}</span>
+                      <span className={`font-mono ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{Math.round(fireHotspotOpacity * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label={t('fireHotspotOpacity')}
+                      min="0.1"
+                      max="1.0"
+                      step="0.05"
+                      value={fireHotspotOpacity}
+                      onChange={(e) => onOpacityChange(parseFloat(e.target.value))}
+                      className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-orange-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`}
+                    />
                   </div>
-                  <input
-                    type="range"
-                    aria-label={t('fireHotspotOpacity')}
-                    min="0.1"
-                    max="1.0"
-                    step="0.05"
-                    value={fireHotspotOpacity}
-                    onChange={(e) => onOpacityChange(parseFloat(e.target.value))}
-                    className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-orange-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`}
-                  />
-                </div>
 
-                <div>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className={themedClass(isLight, 'text-slate-500', 'text-slate-400')}>{t('fireHotspotMinRedBlueDiff')}</span>
-                    <span className={`font-mono ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{Math.round(fireHotspotMinRedBlueDiff)}</span>
+                  <div>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span className={themedClass(isLight, 'text-slate-500', 'text-slate-400')}>{t('fireHotspotMinRedBlueDiff')}</span>
+                      <span className={`font-mono ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{Math.round(fireHotspotMinRedBlueDiff)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label={t('fireHotspotMinRedBlueDiff')}
+                      min="10"
+                      max="150"
+                      step="5"
+                      value={fireHotspotMinRedBlueDiff}
+                      onChange={(e) => onMinRedBlueDiffChange(parseFloat(e.target.value))}
+                      className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-orange-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`}
+                    />
                   </div>
-                  <input
-                    type="range"
-                    aria-label={t('fireHotspotMinRedBlueDiff')}
-                    min="10"
-                    max="150"
-                    step="5"
-                    value={fireHotspotMinRedBlueDiff}
-                    onChange={(e) => onMinRedBlueDiffChange(parseFloat(e.target.value))}
-                    className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-orange-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`}
-                  />
-                </div>
 
-                <div>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className={themedClass(isLight, 'text-slate-500', 'text-slate-400')}>{t('fireHotspotMinBrightness')}</span>
-                    <span className={`font-mono ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{Math.round(fireHotspotMinBrightness)}</span>
+                  <div>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span className={themedClass(isLight, 'text-slate-500', 'text-slate-400')}>{t('fireHotspotMinBrightness')}</span>
+                      <span className={`font-mono ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{Math.round(fireHotspotMinBrightness)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label={t('fireHotspotMinBrightness')}
+                      min="60"
+                      max="255"
+                      step="5"
+                      value={fireHotspotMinBrightness}
+                      onChange={(e) => onMinBrightnessChange(parseFloat(e.target.value))}
+                      className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-orange-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`}
+                    />
                   </div>
-                  <input
-                    type="range"
-                    aria-label={t('fireHotspotMinBrightness')}
-                    min="60"
-                    max="255"
-                    step="5"
-                    value={fireHotspotMinBrightness}
-                    onChange={(e) => onMinBrightnessChange(parseFloat(e.target.value))}
-                    className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-orange-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`}
-                  />
                 </div>
               </div>
             )}
@@ -2667,7 +2692,7 @@ type Map2ControlBarProps = {
   fireHotspotMinBrightness: number;
   fireHotspotMinRedBlueDiff: number;
   fireHotspotOpacity: number;
-  fireHotspotRef: React.RefObject<HTMLDivElement | null>;
+  overlaysRef: React.RefObject<HTMLDivElement | null>;
   hdEnhanceEnabled: boolean;
   hdEnhanceHighlightProtection: number;
   hdEnhanceLocalContrast: number;
@@ -2680,7 +2705,7 @@ type Map2ControlBarProps = {
   hdEnhanceStrength: number;
   irStyle: IrStyle;
   isAdjustmentsOpen: boolean;
-  isFireHotspotOpen: boolean;
+  isOverlaysOpen: boolean;
   mapOptions: MapOptions;
   /** The time on screen: an overlay without an image then cannot be switched on. */
   currentTime: string;
@@ -2692,7 +2717,7 @@ type Map2ControlBarProps = {
   onFireHotspotMinBrightnessChange: (value: number) => void;
   onFireHotspotMinRedBlueDiffChange: (value: number) => void;
   onFireHotspotOpacityChange: (value: number) => void;
-  onToggleFireHotspot: () => void;
+  onToggleOverlays: () => void;
   onHdEnhanceEnabledChange: (value: boolean) => void;
   onHdEnhanceHighlightProtectionChange: (value: number) => void;
   onHdEnhanceLocalContrastChange: (value: number) => void;
@@ -2738,7 +2763,7 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
     fireHotspotMinBrightness,
     fireHotspotMinRedBlueDiff,
     fireHotspotOpacity,
-    fireHotspotRef,
+    overlaysRef,
     hdEnhanceEnabled,
     hdEnhanceHighlightProtection,
     hdEnhanceLocalContrast,
@@ -2751,7 +2776,7 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
     hdEnhanceStrength,
     irStyle,
     isAdjustmentsOpen,
-    isFireHotspotOpen,
+    isOverlaysOpen,
     mapOptions,
     currentTime,
     overlays,
@@ -2762,7 +2787,7 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
     onFireHotspotMinBrightnessChange,
     onFireHotspotMinRedBlueDiffChange,
     onFireHotspotOpacityChange,
-    onToggleFireHotspot,
+    onToggleOverlays,
     onHdEnhanceEnabledChange,
     onHdEnhanceHighlightProtectionChange,
     onHdEnhanceLocalContrastChange,
@@ -2919,9 +2944,6 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
         onHdEnhanceStrengthChange={onHdEnhanceStrengthChange}
         onIrStyleChange={onIrStyleChange}
         onMapOptionsChange={onMapOptionsChange}
-        currentTime={currentTime}
-        overlays={overlays}
-        onOverlaysChange={onOverlaysChange}
         onReset={onResetAdjustments}
         onRgbHdOpacityChange={onRgbHdOpacityChange}
         onRgbSaturationChange={onRgbSaturationChange}
@@ -2940,7 +2962,7 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
         visContrast={visContrast}
       />
 
-      {/* AdjustmentsPanel and FireHotspotPanel both render `absolute right-0 top-20 w-[calc(100vw-2rem)]`
+      {/* AdjustmentsPanel and OverlaysPanel both render `absolute right-0 top-20 w-[calc(100vw-2rem)]`
           dropdowns, but neither has its own `position: relative` wrapper anymore — that wrapper used
           to be each button's own ~40px box, so only whichever of the two was last in this row had its
           `right-0` actually coincide with the row's true right edge; the other's ~full-viewport-width
@@ -2949,18 +2971,21 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
           for whichever panel happened to move last, silently reintroducing it on the other). Both
           dropdowns now resolve against the shared `relative` row container above instead, so render
           order here no longer affects either one's anchoring. */}
-      <FireHotspotPanel
+      <OverlaysPanel
         fireHotspotEnabled={fireHotspotEnabled}
         fireHotspotMinBrightness={fireHotspotMinBrightness}
         fireHotspotMinRedBlueDiff={fireHotspotMinRedBlueDiff}
         fireHotspotOpacity={fireHotspotOpacity}
-        fireHotspotRef={fireHotspotRef}
-        isOpen={isFireHotspotOpen}
+        overlaysRef={overlaysRef}
+        isOpen={isOverlaysOpen}
         onEnabledChange={onFireHotspotEnabledChange}
         onMinBrightnessChange={onFireHotspotMinBrightnessChange}
         onMinRedBlueDiffChange={onFireHotspotMinRedBlueDiffChange}
         onOpacityChange={onFireHotspotOpacityChange}
-        onToggle={onToggleFireHotspot}
+        onToggle={onToggleOverlays}
+        currentTime={currentTime}
+        overlays={overlays}
+        onOverlaysChange={onOverlaysChange}
         t={t}
         theme={theme}
       />

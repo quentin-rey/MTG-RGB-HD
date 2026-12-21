@@ -8,10 +8,10 @@
   `localStorage` under its own `STORAGE_KEYS` entry, with `resetAdjustments`
   / `resetHdEnhancement` helpers.
 - **`useViewerPanelsState.ts`** — generic open/close + click-outside/Escape
-  handling for the six modal/panel surfaces (adjustments, export, fire
-  hotspot, help, info, header overflow menu).
+  handling for the six modal/panel surfaces (adjustments, export,
+  overlays, help, info, header overflow menu).
 - **`dualMapViewerPanels.tsx`** — presentational components for those panels:
-  `TimeDock`, `AdjustmentsPanel`, `FireHotspotPanel`, `InfoModal`,
+  `TimeDock`, `AdjustmentsPanel`, `OverlaysPanel`, `InfoModal`,
   `ExportModal` (still images only since issue #78 — GIF and WebM moved to
   `TimeDock`'s animation panel, which owns the range, quality, speed,
   boomerang, transport and the two download buttons), `PlaybackExitModal`,
@@ -76,11 +76,15 @@
   so only the map options remain: nothing for RGB, VIS, IR or HD acts on a
   published product.
 
-- **Overlays** (lightning) are switched in the map layers of `AdjustmentsPanel`,
-  with borders and cities, not by a button: a fourth button beside 🔥 does not
-  fit the 375 px bar. Ticked, an overlay shows its legend there, redrawn from
-  EUMETSAT's scale so the colours read the same, in French and English. Before
-  its first image the box is disabled and says from when data exist.
+- **The overlays button** (`OverlaysPanel`, "Calques") holds everything laid
+  over the imagery: the fire hotspots and each entry of `OVERLAYS`
+  (lightning). One button whatever their number: at 375 px the bar has room
+  for one more button, not one per overlay. It turns blue while anything is
+  drawn, with one dot per overlay on (orange for fires, yellow for
+  lightning). In the panel, fires keep their thresholds; an overlay ticked
+  shows its legend, redrawn from EUMETSAT's scale so the colours read the
+  same, in French and English. Before its first image the box is disabled and
+  says from when data exist. A new overlay adds a section here, not a button.
 
 - **The night badge** under the title says which stand-in the map shows once
   the sun is down: "Nuit : affiché en GeoColour" without IR, "Nuit : affiché en
@@ -97,7 +101,7 @@ that group without `flex-wrap` actually being able to trigger, or controls
 silently overflow off-screen on narrow phones (this happened before: the
 Animation/Download buttons were unreachable on iPhone).
 
-`AdjustmentsPanel`'s and `FireHotspotPanel`'s dropdowns have no positioned
+`AdjustmentsPanel`'s and `OverlaysPanel`'s dropdowns have no positioned
 wrapper of their own: they resolve against `Map2ControlBar`'s shared
 `relative` row, so their `right-0` is the row's right edge whatever the button
 order. Sizing them with `left-*`/`right-*` both set breaks on mobile, because

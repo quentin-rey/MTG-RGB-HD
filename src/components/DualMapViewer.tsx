@@ -552,19 +552,19 @@ export default function DualMapViewer() {
   const {
     adjustmentsRef,
     exportModalRef,
-    fireHotspotRef,
+    overlaysRef,
     helpRef,
     infoRef,
     isAdjustmentsOpen,
     isExportModalOpen,
-    isFireHotspotOpen,
+    isOverlaysOpen,
     isHelpOpen,
     isInfoOpen,
     isOverflowMenuOpen,
     overflowMenuRef,
     setIsAdjustmentsOpen,
     setIsExportModalOpen,
-    setIsFireHotspotOpen,
+    setIsOverlaysOpen,
     setIsHelpOpen,
     setIsInfoOpen,
     setIsOverflowMenuOpen,
@@ -1871,14 +1871,14 @@ export default function DualMapViewer() {
       // Both live in the map's own layer, underneath the frames: left open, they would sit there
       // invisible for the whole sequence.
       setIsAdjustmentsOpen(false);
-      setIsFireHotspotOpen(false);
+      setIsOverlaysOpen(false);
     }
     if (!isPlaybackBusy && wasPlaybackBusyRef.current && autoUpdateSuspendedRef.current) {
       autoUpdateSuspendedRef.current = false;
       setAutoUpdateEnabled(true);
     }
     wasPlaybackBusyRef.current = isPlaybackBusy;
-  }, [isPlaybackBusy, setIsAdjustmentsOpen, setIsFireHotspotOpen]);
+  }, [isPlaybackBusy, setIsAdjustmentsOpen, setIsOverlaysOpen]);
 
   useEffect(() => releasePlaybackCache, []);
 
@@ -2389,7 +2389,7 @@ export default function DualMapViewer() {
             fireHotspotMinBrightness={fireHotspotMinBrightness}
             fireHotspotMinRedBlueDiff={fireHotspotMinRedBlueDiff}
             fireHotspotOpacity={fireHotspotOpacity}
-            fireHotspotRef={fireHotspotRef}
+            overlaysRef={overlaysRef}
             hdEnhanceEnabled={hdEnhanceEnabled}
             hdEnhanceHighlightProtection={hdEnhanceHighlightProtection}
             hdEnhanceLocalContrast={hdEnhanceLocalContrast}
@@ -2402,7 +2402,7 @@ export default function DualMapViewer() {
             hdEnhanceStrength={hdEnhanceStrength}
             irStyle={irStyle}
             isAdjustmentsOpen={isAdjustmentsOpen}
-            isFireHotspotOpen={isFireHotspotOpen}
+            isOverlaysOpen={isOverlaysOpen}
             mapOptions={mapOptions}
             onActiveLayersChange={(next) => setActiveLayers(sanitizeActiveLayers(next))}
             onBaseProductChange={setBaseProduct}
@@ -2414,7 +2414,7 @@ export default function DualMapViewer() {
             onFireHotspotMinBrightnessChange={setFireHotspotMinBrightness}
             onFireHotspotMinRedBlueDiffChange={setFireHotspotMinRedBlueDiff}
             onFireHotspotOpacityChange={setFireHotspotOpacity}
-            onToggleFireHotspot={() => setIsFireHotspotOpen((prev) => !prev)}
+            onToggleOverlays={() => setIsOverlaysOpen((prev) => !prev)}
             onHdEnhanceEnabledChange={setHdEnhanceEnabled}
             onHdEnhanceHighlightProtectionChange={(value) => applyHdSliderChange(() => setHdEnhanceHighlightProtection(value))}
             onHdEnhanceLocalContrastChange={(value) => applyHdSliderChange(() => setHdEnhanceLocalContrast(value))}

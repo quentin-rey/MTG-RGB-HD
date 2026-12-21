@@ -25,11 +25,33 @@ const lightningRequests = (wms: Awaited<ReturnType<typeof stubImagery>>, from = 
   wms.requests().slice(from).filter((request) => request.layer === LIGHTNING)
 );
 
+// Fires and lightning share one button, so the 375 px bar does not grow with each overlay. It
+// turns blue with one dot per overlay drawn.
+test('the overlays button switches fires and lightning, and shows which are on', async ({ page }) => {
+  const wms = await open(page, { currentTime: '2026-12-19T12:00', activeLayers: { rgb: true, vis: false, ir: false } });
+  const button = page.getByRole('button', { name: 'Calques', exact: true });
+  await expect(page.getByTestId('overlay-dots')).toHaveCount(0);
+
+  await button.click();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await page.getByLabel('Points chauds (feux)').check();
+  await page.getByLabel('Foudre').check();
+  await expect(page.getByTestId('overlay-dots').locator('span')).toHaveCount(2);
+  await expect.poll(() => wms.requests().some((request) => request.layer === 'mtg_fd:rgb_firetemperature')).toBe(true);
+  await expect.poll(() => lightningRequests(wms).length).toBeGreaterThan(0);
+
+  // The adjustments keep the map layers only.
+  await page.keyboard.press('Escape');
+  await page.getByTitle("Ajustements d'image").click();
+  await expect(page.getByLabel('Frontières')).toBeVisible();
+  await expect(page.getByLabel('Foudre')).toHaveCount(0);
+});
+
 test('the lightning box draws the layer as a transparent PNG, with its legend', async ({ page }) => {
   const wms = await open(page, { currentTime: '2026-12-19T12:00', activeLayers: { rgb: true, vis: false, ir: false } });
   expect(lightningRequests(wms)).toHaveLength(0);
 
-  await page.getByTitle("Ajustements d'image").click();
+  await page.getByRole('button', { name: 'Calques', exact: true }).click();
   await page.getByLabel('Foudre').check();
   await expect(page.getByTestId('overlay-legend-lightning')).toBeVisible();
   await expect(page.locator('.overlay-lightning-layer-tiles .leaflet-tile-loaded').first()).toBeVisible();
@@ -55,7 +77,7 @@ test('lightning lies over GeoColour too, and a link carries it', async ({ page }
 
 test('before its first image, lightning is neither asked for nor offered', async ({ page }) => {
   const wms = await open(page, { currentTime: '2025-01-01T12:00', overlays: ['lightning'], activeLayers: { rgb: true, vis: false, ir: false } });
-  await page.getByTitle("Ajustements d'image").click();
+  await page.getByRole('button', { name: 'Calques', exact: true }).click();
   await expect(page.getByLabel('Foudre')).toBeDisabled();
   await expect(page.getByText('Pas de données avant le 30/05/2025')).toBeVisible();
 
