@@ -555,20 +555,40 @@ export default function DualMapViewer() {
     if (typeof sharedSnapshot?.fireHotspotEnabled === 'boolean') return sharedSnapshot.fireHotspotEnabled;
     return readStoredJson<boolean>(STORAGE_KEYS.fireHotspotEnabled, false);
   });
+  // Language and theme belong to whoever reads: a link uses its own only for a visitor who never
+  // chose one, and does not save them (UX-08). Saved when picked, and on any visit without a link,
+  // so a visitor who kept the default still has it stored when a link in another language comes.
   const [language, setLanguage] = useState<Language>(() => {
-    if (sharedSnapshot?.language === 'fr' || sharedSnapshot?.language === 'en') {
-      return sharedSnapshot.language;
-    }
-    const stored = readStoredJson<Language>(STORAGE_KEYS.language, 'fr');
-    return stored === 'en' ? 'en' : 'fr';
+    const stored = readStoredJson<unknown>(STORAGE_KEYS.language, null);
+    if (stored === 'fr' || stored === 'en') return stored;
+    if (sharedSnapshot?.language === 'fr' || sharedSnapshot?.language === 'en') return sharedSnapshot.language;
+    return 'fr';
   });
+  // One-letter shortcuts can be turned off (WCAG 2.1.4): a voice command or a stray key would
+  // otherwise trigger them. The reader's own choice, like the language: never from a link.
+  const [shortcutsEnabled, setShortcutsEnabled] = useState<boolean>(() => (
+    readStoredJson<unknown>(STORAGE_KEYS.shortcutsEnabled, true) !== false
+  ));
+  const chooseShortcutsEnabled = (next: boolean) => {
+    setShortcutsEnabled(next);
+    safeSetLocalStorage(STORAGE_KEYS.shortcutsEnabled, JSON.stringify(next));
+  };
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
+    const stored = readStoredJson<unknown>(STORAGE_KEYS.themeMode, null);
+    if (stored === 'dark' || stored === 'light' || stored === 'auto') return stored;
     if (sharedSnapshot?.themeMode === 'dark' || sharedSnapshot?.themeMode === 'light' || sharedSnapshot?.themeMode === 'auto') {
       return sharedSnapshot.themeMode;
     }
-    const stored = readStoredJson<ThemeMode>(STORAGE_KEYS.themeMode, 'auto');
-    return stored === 'dark' || stored === 'light' || stored === 'auto' ? stored : 'auto';
+    return 'auto';
   });
+  const chooseLanguage = (next: Language) => {
+    setLanguage(next);
+    safeSetLocalStorage(STORAGE_KEYS.language, JSON.stringify(next));
+  };
+  const chooseThemeMode = (next: ThemeMode) => {
+    setThemeMode(next);
+    safeSetLocalStorage(STORAGE_KEYS.themeMode, JSON.stringify(next));
+  };
   const [resolvedTheme, setResolvedTheme] = useState<'dark' | 'light'>(() => {
     if (typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: light)').matches) {
       return 'light';
@@ -796,13 +816,16 @@ export default function DualMapViewer() {
   }, [fireHotspotEnabled]);
 
   useEffect(() => {
-    safeSetLocalStorage(STORAGE_KEYS.language, JSON.stringify(language));
+    if (!sharedSnapshot) safeSetLocalStorage(STORAGE_KEYS.language, JSON.stringify(language));
     // Screen readers pick their pronunciation from this, and browsers their translate prompt.
     document.documentElement.lang = language;
+    // `sharedSnapshot` is read once on mount and never changes.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [language]);
 
   useEffect(() => {
-    safeSetLocalStorage(STORAGE_KEYS.themeMode, JSON.stringify(themeMode));
+    if (!sharedSnapshot) safeSetLocalStorage(STORAGE_KEYS.themeMode, JSON.stringify(themeMode));
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [themeMode]);
 
   useEffect(() => {
@@ -2189,7 +2212,7 @@ export default function DualMapViewer() {
   const shortcutActionsRef = useRef({
     handleTimeChange, isMapLocked, jumpToLatest, notifyMapLocked, openExportModal, requestPlaybackExit,
     resetAdjustments, setFireHotspotEnabled, setIsAdjustmentsOpen, setIsAnimationPanelOpen, setIsHelpOpen,
-    setIsInfoOpen, shareCurrentViewWithFeedback,
+    setIsInfoOpen, shareCurrentViewWithFeedback, shortcutsEnabled,
   });
   // Writes a ref, never state: the rule sees the stored setState functions and assumes they are
   // being called. Runs after every render deliberately — keeping the handlers current is the point.
@@ -2198,13 +2221,16 @@ export default function DualMapViewer() {
     shortcutActionsRef.current = {
       handleTimeChange, isMapLocked, jumpToLatest, notifyMapLocked, openExportModal, requestPlaybackExit,
       resetAdjustments, setFireHotspotEnabled, setIsAdjustmentsOpen, setIsAnimationPanelOpen, setIsHelpOpen,
-      setIsInfoOpen, shareCurrentViewWithFeedback,
+      setIsInfoOpen, shareCurrentViewWithFeedback, shortcutsEnabled,
     };
   });
 
   useEffect(() => {
     const handleGlobalShortcuts = (event: KeyboardEvent) => {
       const actions = shortcutActionsRef.current;
+      // Every shortcut here is a character key, `?` and Shift+S included. The arrows, not
+      // characters, stay with the time dock.
+      if (!actions.shortcutsEnabled) return;
       const target = event.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase() ?? '';
       const isEditable = target?.isContentEditable || tag === 'input' || tag === 'textarea' || tag === 'select';
@@ -2338,7 +2364,7 @@ export default function DualMapViewer() {
               />
               <button
                 type="button"
-                onClick={() => setLanguage('fr')}
+                onClick={() => chooseLanguage('fr')}
                 aria-pressed={language === 'fr'}
                 title={t('langFrench')}
                 className={`relative z-10 rounded px-1.5 sm:px-2 py-1 text-[10px] sm:text-[11px] font-medium transition-colors ${
@@ -2353,7 +2379,7 @@ export default function DualMapViewer() {
               </button>
               <button
                 type="button"
-                onClick={() => setLanguage('en')}
+                onClick={() => chooseLanguage('en')}
                 aria-pressed={language === 'en'}
                 title={t('langEnglish')}
                 className={`relative z-10 rounded px-1.5 sm:px-2 py-1 text-[10px] sm:text-[11px] font-medium transition-colors ${
@@ -2384,7 +2410,7 @@ export default function DualMapViewer() {
               />
               <button
                 type="button"
-                onClick={() => setThemeMode('dark')}
+                onClick={() => chooseThemeMode('dark')}
                 aria-pressed={themeMode === 'dark'}
                 aria-label={t('themeDark')}
                 title={t('themeDark')}
@@ -2400,7 +2426,7 @@ export default function DualMapViewer() {
               </button>
               <button
                 type="button"
-                onClick={() => setThemeMode('light')}
+                onClick={() => chooseThemeMode('light')}
                 aria-pressed={themeMode === 'light'}
                 aria-label={t('themeLight')}
                 title={t('themeLight')}
@@ -2416,7 +2442,7 @@ export default function DualMapViewer() {
               </button>
               <button
                 type="button"
-                onClick={() => setThemeMode('auto')}
+                onClick={() => chooseThemeMode('auto')}
                 aria-pressed={themeMode === 'auto'}
                 aria-label={t('themeAuto')}
                 title={t('themeAuto')}
@@ -2698,7 +2724,15 @@ export default function DualMapViewer() {
         </div>
       </main>
 
-      <HelpModal helpRef={helpRef} isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} t={t} theme={resolvedTheme} />
+      <HelpModal
+        helpRef={helpRef}
+        isOpen={isHelpOpen}
+        onClose={() => setIsHelpOpen(false)}
+        shortcutsEnabled={shortcutsEnabled}
+        onShortcutsEnabledChange={chooseShortcutsEnabled}
+        t={t}
+        theme={resolvedTheme}
+      />
       <InfoModal infoRef={infoRef} isOpen={isInfoOpen} onClose={() => setIsInfoOpen(false)} t={t} theme={resolvedTheme} />
 
       <HeaderOverflowMenu
@@ -2708,8 +2742,8 @@ export default function DualMapViewer() {
         onClose={() => setIsOverflowMenuOpen(false)}
         onHelpClick={() => { setIsOverflowMenuOpen(false); setIsHelpOpen(true); }}
         onInfoClick={() => { setIsOverflowMenuOpen(false); setIsInfoOpen(true); }}
-        onLanguageChange={setLanguage}
-        onThemeModeChange={setThemeMode}
+        onLanguageChange={chooseLanguage}
+        onThemeModeChange={chooseThemeMode}
         t={t}
         theme={resolvedTheme}
         themeMode={themeMode}

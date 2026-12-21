@@ -114,6 +114,11 @@
 
 ## Mobile layout gotchas
 
+The time dock (`TimeDock`) sits 20 px above the bottom below `sm:`, 12 px
+above: at 96 vw it spans the corner where Leaflet puts the EUMETSAT
+attribution (17 px high), and would cover its top. An e2e test checks it at
+375 px, with the actions shown and hidden.
+
 The header (`DualMapViewer.tsx`) wraps onto multiple rows below `sm:` — it
 relies on `flex-wrap` at both the outer header row and the inner button-group
 level, with the button group forced to `w-full` on mobile so its own
@@ -172,6 +177,25 @@ The "Images indisponibles" banner (`ImageryUnavailableBanner`) takes the
 loading indicator's place at the top of the map on desktop, but is centred
 vertically below `sm:`: at the top it covered the layer and zoom buttons,
 and unlike the indicator it takes clicks ("Réessayer").
+
+## Accessibility
+
+- **Shortcuts** (A11Y-08, WCAG 2.1.4): every single-key shortcut, `?` and
+  Shift+S included, can be turned off from the Help window. The choice is the
+  reader's (`mtg_shortcuts_enabled`), saved when ticked and never read from a
+  link. The arrows are not character keys and stay on.
+- **Arrows on the map** (A11Y-12): `TimeDock` listens in the capture phase so
+  Leaflet does not swallow the arrows, except when the map container itself has
+  the focus: then all four pan the map.
+- **Reduced motion** (A11Y-11): `src/index.css` cuts transitions and CSS
+  animations, loading spinners aside, and the map is created without zoom, fade
+  and inertia animations. Read once when the map is built.
+- **Touch targets** (A11Y-07, WCAG 2.5.8): below `sm`, an unlayered rule in
+  `src/index.css` gives every button and select 24 px, every checkbox row
+  32 px, and every slider a 24 px touch area around its thin track
+  (`padding` + `background-clip: content-box`). Selects are drawn with
+  `appearance: none` and their own arrow there: WebKit draws a native select at
+  22 px whatever its height. An e2e test measures every control at 375 px.
 
 ## Styling
 
