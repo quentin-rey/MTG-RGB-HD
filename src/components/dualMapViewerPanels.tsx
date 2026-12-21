@@ -14,6 +14,7 @@ import {
   getSinglePanelTitle,
   isOverlayAvailableAt,
   type NightFallbackBase,
+  type FogStandInReason,
   OVERLAY_IDS,
   OVERLAYS,
   type OverlayId,
@@ -2077,7 +2078,7 @@ function ExportKindGrid(props: ExportKindGridProps) {
           hd: hdEnhanceEnabled ? t('exportLabelHd') : t('exportLabelRgbVis'),
           hybrid: t('exportLabelHybrid'),
           sandwich: t('exportLabelSandwich'),
-          geocolour: t('exportLabelGeocolour'),
+          fog: t('exportLabelFog'),
         });
         const previewUrl = previewImages[kind];
         return (
@@ -2126,6 +2127,8 @@ type ExportModalProps = {
   hdEnhanceEnabled: boolean;
   /** The sun is down over the map, so every RGB/VIS kind comes out as its night stand-in. */
   isNightFallbackActive: boolean;
+  /** Fog is selected but GeoColour is drawn: the fog file is rendered in GeoColour too. */
+  isFogStandInActive: boolean;
   isOpen: boolean;
   isPreviewLoading: boolean;
   onClose: () => void;
@@ -2158,6 +2161,7 @@ export function ExportModal(props: ExportModalProps) {
     hdEnhanceEnabled,
     isExporting,
     isNightFallbackActive,
+    isFogStandInActive,
     isOpen,
     isPreviewLoading,
     onClose,
@@ -2183,7 +2187,9 @@ export function ExportModal(props: ExportModalProps) {
   const nightFallbacks = new Set(isNightFallbackActive
     ? selectedExportKinds.map((kind) => getNightFallbackBase(getExportKindLayers(kind))).filter((base) => base !== null)
     : []);
-  const nightHintKey = nightFallbacks.size === 0
+  const nightHintKey = isFogStandInActive && selectedExportKinds.includes('fog')
+    ? 'downloadFogStandInHint'
+    : nightFallbacks.size === 0
     ? null
     : nightFallbacks.size > 1
       ? 'downloadNightFallbackHintMixed'
@@ -2664,12 +2670,19 @@ type Map2TitleBadgeProps = {
   baseProduct: BaseProduct;
   /** What stands in for the selected layers at night, if anything. */
   nightFallbackBase: NightFallbackBase | null;
+  /** Why GeoColour shows while fog is selected, if it does. */
+  fogStandInReason: FogStandInReason | null;
   t: Translator;
   theme: UiTheme;
 };
 
 export function Map2TitleBadge(props: Map2TitleBadgeProps) {
-  const { activeLayers, baseProduct, nightFallbackBase, t, theme } = props;
+  const { activeLayers, baseProduct, nightFallbackBase, fogStandInReason, t, theme } = props;
+  const standInText = nightFallbackBase
+    ? t(nightFallbackBase === 'geocolour' ? 'fallbackGeocolourNightActive' : 'fallbackIrNightActive')
+    : fogStandInReason
+      ? t(fogStandInReason === 'day' ? 'fallbackFogDay' : 'fallbackFogUnpublished')
+      : null;
   const isLight = theme === 'light';
 
   return (
@@ -2677,8 +2690,8 @@ export function Map2TitleBadge(props: Map2TitleBadgeProps) {
       <div className={`backdrop-blur-md px-3 py-1.5 rounded text-xs font-mono font-medium border shadow-xl ${
         themedClass(isLight, 'bg-white/95 border-slate-300 text-slate-900', 'bg-black/60 border-white/10 text-white')
       }`}>
-        {baseProduct === 'geocolour'
-          ? `${t('panelLayerPrefix')} ${t('layerGeocolour')}`
+        {baseProduct !== 'composite'
+          ? `${t('panelLayerPrefix')} ${t('layerFog')}`
           : getSinglePanelTitle(activeLayers, {
             layerPrefix: t('panelLayerPrefix'),
             none: t('panelNone'),
@@ -2687,13 +2700,13 @@ export function Map2TitleBadge(props: Map2TitleBadgeProps) {
             ir: t('layerIr'),
           })}
       </div>
-      {nightFallbackBase && (
+      {standInText && (
         <div className={`mt-1.5 inline-flex items-center backdrop-blur-md px-2 py-1 rounded text-[10px] font-medium border shadow-xl ${
           isLight
             ? 'bg-blue-50 border-blue-300 text-blue-700'
             : 'bg-black/60 border-blue-400/35 text-blue-200'
         }`}>
-          {t(nightFallbackBase === 'geocolour' ? 'fallbackGeocolourNightActive' : 'fallbackIrNightActive')}
+          {standInText}
         </div>
       )}
     </div>
@@ -2949,21 +2962,21 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
         >
           IR
         </button>
-        {/* Exclusive: a product shown alone. Clicking it again does nothing; a layer button
-            leaves it. */}
+        {/* Exclusive: fog shown alone. Clicking it again does nothing; a layer button leaves it.
+            GeoColour has no button: it comes in by itself at night. */}
         <button
-          onClick={() => onBaseProductChange('geocolour')}
-          aria-pressed={baseProduct === 'geocolour'}
+          onClick={() => onBaseProductChange('fog')}
+          aria-pressed={baseProduct === 'fog'}
           className={`px-2.5 py-1.5 rounded text-[11px] sm:text-xs font-medium transition-colors ${
-            baseProduct === 'geocolour'
+            baseProduct === 'fog'
               ? 'bg-blue-500 text-white'
               : isLight
                 ? 'text-slate-700 hover:bg-slate-200'
                 : 'text-slate-200 hover:bg-white/10'
           }`}
-          title={t('toggleGeocolour')}
+          title={t('toggleFog')}
         >
-          GEO
+          FOG
         </button>
       </div>
 

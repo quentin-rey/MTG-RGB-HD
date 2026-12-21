@@ -71,12 +71,16 @@
   window readable. Its `data-testid="app-error"` is what
   `scripts/export-composite.ts` watches for: keep it.
 
-- **The GEO button** (`Map2ControlBar`) is exclusive: it shows GeoColour
-  alone and turns RGB, VIS and IR off on screen. A layer button leaves it
-  for the composite with that one layer on, since all three looked off.
-  `AdjustmentsPanel` gets the rendered layers (`NO_LAYERS` under GeoColour),
-  so only the map options remain: nothing for RGB, VIS, IR or HD acts on a
-  published product.
+- **The FOG button** (`Map2ControlBar`) is exclusive: it shows fog alone and
+  turns RGB, VIS and IR off on screen. A layer button leaves it for the
+  composite with that one layer on, since all three looked off.
+  `AdjustmentsPanel` gets the rendered layers (`NO_LAYERS` under fog), so
+  only the map options remain: nothing for RGB, VIS, IR or HD acts on a
+  published product. While fog has no image the title badge says "Jour :
+  affiché en GeoColour" or "Pas d'image brouillard à cette heure : affiché en
+  GeoColour". There is no GEO button any more: GeoColour duplicated RGB by
+  day and comes in by itself at night. At 375 px, FOG takes the bar's last
+  free slot: a further product needs a menu.
 
 - **The overlays button** (`OverlaysPanel`, "Calques") holds everything laid
   over the imagery: the fire hotspots and each entry of `OVERLAYS`

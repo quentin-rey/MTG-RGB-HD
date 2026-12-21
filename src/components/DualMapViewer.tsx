@@ -27,6 +27,7 @@ import {
   sanitizeOverlayOpacity,
   type OverlayOpacity,
   getDrawnOverlays,
+  getDrawnBaseProduct,
   type OverlayId,
   sanitizeMapOptions,
   sanitizeUtcDateValue,
@@ -416,7 +417,7 @@ function normalizeCustomDaySteps(startStep: number, endStep: number, dayMaxStep:
 }
 
 function getAnimationExportKind(layers: ActiveLayers, baseProduct: BaseProduct): ExportKind {
-  if (baseProduct === 'geocolour') return 'geocolour';
+  if (baseProduct === 'fog') return 'fog';
   if (layers.rgb && layers.vis && layers.ir) return 'hybrid';
   if (layers.rgb && layers.vis) return 'hd';
   if (layers.vis && layers.ir) return 'sandwich';
@@ -491,7 +492,7 @@ export default function DualMapViewer() {
     hd: false,
     sandwich: false,
     hybrid: false,
-    geocolour: false,
+    fog: false,
   });
   const [exportFormat, setExportFormat] = useState<StillImageFormat>('png');
   const [exportResolution, setExportResolution] = useState<1920 | 2560 | 4096>(4096);
@@ -979,6 +980,7 @@ export default function DualMapViewer() {
 
   const {
     cityLoadPromiseRef,
+    fogStandInReason,
     effectiveHybridVisOpacity,
     effectiveSandwichOpacity,
     getVisibleCities,
@@ -1028,7 +1030,8 @@ export default function DualMapViewer() {
       sandwichOpacity,
       autoReduceVisAtNight,
       solarElevation,
-      baseProduct,
+      // Fog without an image at this time is not fetched: GeoColour is, and is probed instead.
+      baseProduct: getDrawnBaseProduct(baseProduct, currentTime, solarElevation),
     }),
     fireHotspotEnabled,
     overlays: drawnOverlays,
@@ -1978,7 +1981,7 @@ export default function DualMapViewer() {
       hd: defaultKinds.includes('hd'),
       sandwich: defaultKinds.includes('sandwich'),
       hybrid: defaultKinds.includes('hybrid'),
-      geocolour: defaultKinds.includes('geocolour'),
+      fog: defaultKinds.includes('fog'),
     };
     setSelectedExports(nextSelection);
     setIsExportModalOpen(true);
@@ -2397,7 +2400,7 @@ export default function DualMapViewer() {
         <div className="w-full h-full relative z-0">
           <div className="absolute top-4 left-4 right-4 z-[400] flex flex-col gap-2 pointer-events-none">
           <div className="flex flex-wrap items-start gap-2">
-          <Map2TitleBadge activeLayers={renderedLayers} baseProduct={baseProduct} nightFallbackBase={nightFallbackBase} t={t} theme={resolvedTheme} />
+          <Map2TitleBadge activeLayers={renderedLayers} baseProduct={baseProduct} nightFallbackBase={nightFallbackBase} fogStandInReason={fogStandInReason} t={t} theme={resolvedTheme} />
 
           <Map2ControlBar
             isLocked={isMapLocked}
@@ -2675,6 +2678,7 @@ export default function DualMapViewer() {
         hdEnhanceEnabled={isHdActive}
         isExporting={isExporting}
         isNightFallbackActive={nightFallbackBase !== null}
+        isFogStandInActive={fogStandInReason !== null}
         isOpen={isExportModalOpen}
         isPreviewLoading={isPreviewLoading}
         onClose={closeExportModal}

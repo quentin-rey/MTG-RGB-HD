@@ -37,14 +37,25 @@ The app is not split by "feature folders" — it's split by **concern**, with
     values blended over RGB, with their ceilings, for the map and the export.
     `isHdEnhancementActive()` says where HD enhancement applies (RGB+VIS only)
     and `computeHdPreviewBoost()` gives the map's CSS approximation of it.
-  - `BaseProduct` — what the map is built from: `composite` (the RGB/VIS/IR
-    buttons and their 7 combinations) or a product shown on its own, today
-    `geocolour`. The RGB/VIS/IR selection is kept while another product is
+  - `BaseProduct` — what the user picks the map to be built from:
+    `composite` (the RGB/VIS/IR buttons and their 7 combinations) or a
+    product shown on its own, today `fog`. GeoColour was one until it
+    duplicated RGB by day: it is now only a `DrawnProduct`, drawn in place of
+    something else, and a link or storage entry naming it reads as the
+    composite. The RGB/VIS/IR selection is kept while another product is
     shown, but renderers get `getRenderedLayers()`, which is `NO_LAYERS`
     then. Every rule keyed on a layer (blend, night fallback, HD enhancement,
     which controls show) therefore stands aside by itself;
     `computeLayerBlendState({ baseProduct })` only sets `baseLayer` to the
-    product. A new standalone product needs its WMS layer, a `baseLayer` value,
+    product, and takes the drawn one.
+  - `getDrawnBaseProduct(product, time, solarElevation)` — fog has images at
+    night only (sun below `NIGHT_ELEVATION` at the map centre, the night
+    fallback's threshold), never from 10:00 to 13:50 UTC and not before
+    `FOG_PRODUCT.archiveStart`; GeoServer answers those times with an error
+    or a neighbouring image. Fog then stays selected and GeoColour is drawn:
+    the map (from `displayedTime`), each export and animation frame and the
+    freshness probe all read this, and `getFogStandInReason` says why for
+    the badges. A new standalone product needs its WMS layer, a `baseLayer` value,
     an export kind and a button, not a new boolean: four booleans would make
     the 7 combinations 15. `sanitizeBaseProduct` reads links and storage;
     anything unknown is the composite, and a link without the field (made

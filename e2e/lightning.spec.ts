@@ -64,7 +64,8 @@ test('the lightning box draws the layer as a transparent PNG, with its legend', 
 });
 
 test('lightning lies over GeoColour too, and a link carries it', async ({ page }) => {
-  const wms = await open(page, { currentTime: '2026-12-19T22:00', baseProduct: 'geocolour', overlays: ['lightning'] });
+  // RGB+VIS at night: GeoColour stands in.
+  const wms = await open(page, { currentTime: '2026-12-19T22:00', activeLayers: { rgb: true, vis: true, ir: false }, overlays: ['lightning'] });
   await expect(page.locator('.overlay-lightning-layer-tiles .leaflet-tile-loaded').first()).toBeVisible();
   await expect(page.locator('.geocolour-layer-tiles .leaflet-tile-loaded').first()).toBeVisible();
   expect(lightningRequests(wms).length).toBeGreaterThan(0);

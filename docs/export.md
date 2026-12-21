@@ -109,11 +109,14 @@ to close the animation silently by changing the layer set). Starting an
 animation suspends auto-update and the falling edge of `isPlaybackBusy` gives
 it back, whatever ended the session.
 
-**A standalone product exports as its own kind.** Under GeoColour the only
-kind is `geocolour`: the published image drawn as is, day and night, with the
-fire layer and the overlays on top like any other kind
-(`getExportKindProduct`). The animation renders the same kind, with compact
-sources.
+**A standalone product exports as its own kind.** Under fog the only kind is
+`fog`: the published image drawn as is, with the fire layer and the overlays on
+top like any other kind (`getExportKindProduct`). Where fog has no image at the
+frame's time (`getDrawnBaseProduct`), the file shows GeoColour, keeps the `FOG_`
+name and carries a third badge saying why ("SOLEIL AU-DESSUS DE L'HORIZON" or
+"PAS D'IMAGE BROUILLARD", then "AFFICHÉ EN GEOCOLOUR"); fog is never requested
+then. The animation renders the same kind, with compact sources, and switches
+frame by frame.
 
 **Overlays are drawn over every kind, at their map opacity.** Rain, then
 lightning, go into the shared overlay canvas after the fire hotspots and before

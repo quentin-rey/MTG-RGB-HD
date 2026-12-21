@@ -17,6 +17,10 @@ import {
   isHdEnhancementActive,
   LAYER_FIRETEMP,
   LAYER_GEOCOLOUR,
+  LAYER_FOG,
+  getDrawnBaseProduct,
+  getFogStandInReason,
+  type FogStandInReason,
   LAYER_IR,
   LAYER_RGB,
   LAYER_VIS,
@@ -353,7 +357,11 @@ type ExportOverlayLocale = {
   overlaySuffix: Record<OverlayId, string>;
   nightFallbackLabel: string;
   nightFallbackValue: Record<NightFallbackBase, string>;
+  fogStandInLabel: Record<FogStandInReason, string>;
 };
+
+/** The third badge: why the pixels are not what the layer badge names. */
+type StandInBadge = { label: string; value: string };
 
 function getExportOverlayLocale(language: Language): ExportOverlayLocale {
   if (language === 'en') {
@@ -366,6 +374,7 @@ function getExportOverlayLocale(language: Language): ExportOverlayLocale {
       overlaySuffix: { precipitation: 'RAIN', lightning: 'LIGHTNING' },
       nightFallbackLabel: 'SUN BELOW HORIZON',
       nightFallbackValue: { ir: 'SHOWN IN IR 10.5', geocolour: 'SHOWN IN GEOCOLOUR' },
+      fogStandInLabel: { day: 'SUN ABOVE HORIZON', unpublished: 'NO FOG IMAGE' },
     };
   }
 
@@ -378,6 +387,7 @@ function getExportOverlayLocale(language: Language): ExportOverlayLocale {
     overlaySuffix: { precipitation: 'PLUIE', lightning: 'FOUDRE' },
     nightFallbackLabel: 'SOLEIL SOUS L\'HORIZON',
     nightFallbackValue: { ir: 'AFFICHÉ EN IR 10.5', geocolour: 'AFFICHÉ EN GEOCOLOUR' },
+    fogStandInLabel: { day: 'SOLEIL AU-DESSUS DE L\'HORIZON', unpublished: 'PAS D\'IMAGE BROUILLARD' },
   };
 }
 
@@ -509,7 +519,7 @@ function applyTopInfoBadges(
   locale: ExportOverlayLocale,
   scale: number,
   fireHotspotEnabled: boolean,
-  nightFallback: NightFallbackBase | null,
+  standIn: StandInBadge | null,
   drawnOverlays: readonly OverlayId[] = [],
 ) {
   const left = 10 * scale;
@@ -532,13 +542,13 @@ function applyTopInfoBadges(
   // The layer badge still names what was asked for; this one says why the pixels are IR or
   // GeoColour instead. Without it, an "RGB" file that plainly shows infrared would read as a
   // rendering bug.
-  if (nightFallback) {
+  if (standIn) {
     drawInfoBadge(
       context,
       left + layerBadge.width + gap + dateBadge.width + gap,
       top,
-      locale.nightFallbackLabel,
-      locale.nightFallbackValue[nightFallback],
+      standIn.label,
+      standIn.value,
       scale,
     );
   }
@@ -767,7 +777,8 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
         sandwichOpacity,
         autoReduceVisAtNight,
         solarElevation: exportSolarElevation,
-        baseProduct: getExportKindProduct(kind),
+        // Fog without an image at this frame's time is drawn as GeoColour, as on the map.
+        baseProduct: getDrawnBaseProduct(getExportKindProduct(kind), currentTime, exportSolarElevation),
       });
       kindBlendByKind.set(kind, blend);
     }
@@ -798,9 +809,11 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     || dayKinds.has('hybrid')
     || hasIrNightFallbackKind;
 
-  // A standalone product is drawn as published, day and night, like its tiles on the map, and so is
-  // GeoColour standing in at night.
-  const needsGeocolour = requestedKinds.some((kind) => kind === 'geocolour' || nightFallbackFor(kind) === 'geocolour');
+  // A standalone product is drawn as published, like its tiles on the map, and so is GeoColour
+  // standing in at night or for fog.
+  const needsGeocolour = requestedKinds.some((kind) => kindBlendFor(kind).baseLayer === 'geocolour');
+  const needsFog = requestedKinds.some((kind) => kindBlendFor(kind).baseLayer === 'fog');
+  const fogStandInReason = getFogStandInReason(currentTime, exportSolarElevation);
 
   // Overlays stay lossless and transparent whatever the source format: a compact JPEG of a layer
   // that is empty almost everywhere would cover the whole picture.
@@ -808,12 +821,13 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
   // stays, without it.
   const wantedOverlays = getDrawnOverlays(overlays, currentTime);
 
-  const [imgVis, imgRgb, imgIr, imgFiretemp, imgGeocolour, overlayImages] = await Promise.all([
+  const [imgVis, imgRgb, imgIr, imgFiretemp, imgGeocolour, imgFog, overlayImages] = await Promise.all([
     needsVis ? loadImage(buildWmsUrl(LAYER_VIS, '', bbox, width, height, isoTime, colourSourceFormat)) : Promise.resolve(undefined),
     needsRgb ? loadImage(buildWmsUrl(LAYER_RGB, '', bbox, width, height, isoTime, colourSourceFormat)) : Promise.resolve(undefined),
     needsIr ? loadImage(buildWmsUrl(LAYER_IR, irStyle, bbox, width, height, isoTime)) : Promise.resolve(undefined),
     fireHotspotEnabled ? loadImage(buildWmsUrl(LAYER_FIRETEMP, '', bbox, width, height, isoTime)) : Promise.resolve(undefined),
     needsGeocolour ? loadImage(buildWmsUrl(LAYER_GEOCOLOUR, '', bbox, width, height, isoTime, colourSourceFormat)) : Promise.resolve(undefined),
+    needsFog ? loadImage(buildWmsUrl(LAYER_FOG, '', bbox, width, height, isoTime, colourSourceFormat)) : Promise.resolve(undefined),
     Promise.all(wantedOverlays.map((id) => (
       loadImage(buildWmsUrl(OVERLAYS[id].wmsLayer, '', bbox, width, height, isoTime)).catch(() => null)
     ))),
@@ -1180,7 +1194,7 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
   onProgress?.(45);
 
   const mimeType = imageFormat === 'jpeg' ? 'image/jpeg' : 'image/png';
-  const getBlob = async (canvasObj: HTMLCanvasElement, layerType: string, nightFallback: NightFallbackBase | null): Promise<Blob> => {
+  const getBlob = async (canvasObj: HTMLCanvasElement, layerType: string, standIn: StandInBadge | null): Promise<Blob> => {
     const tempCanvas = document.createElement('canvas');
     tempCanvas.width = width;
     tempCanvas.height = height;
@@ -1194,7 +1208,7 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     }
     tempCtx.drawImage(canvasObj, 0, 0);
     tempCtx.drawImage(overlayCanvas, 0, 0);
-    applyTopInfoBadges(tempCtx, exportUtcLabel, layerType, exportOverlayLocale, overlayScale, fireHotspotEnabled, nightFallback, drawnOverlays);
+    applyTopInfoBadges(tempCtx, exportUtcLabel, layerType, exportOverlayLocale, overlayScale, fireHotspotEnabled, standIn, drawnOverlays);
     applyWatermark(tempCtx, width, height, exportOverlayLocale, overlayScale);
 
     return new Promise((resolve, reject) => {
@@ -1215,16 +1229,20 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
   }> = [];
 
   requestedKinds.forEach((kind) => {
-    if (kind === 'geocolour' && imgGeocolour) {
-      const geocolourCanvas = document.createElement('canvas');
-      geocolourCanvas.width = width;
-      geocolourCanvas.height = height;
-      geocolourCanvas.getContext('2d')!.drawImage(imgGeocolour, 0, 0);
+    // Fog, drawn as GeoColour while it has no image.
+    const productImage = kind === 'fog'
+      ? (kindBlendFor(kind).baseLayer === 'fog' ? imgFog : imgGeocolour)
+      : undefined;
+    if (productImage) {
+      const productCanvas = document.createElement('canvas');
+      productCanvas.width = width;
+      productCanvas.height = height;
+      productCanvas.getContext('2d')!.drawImage(productImage, 0, 0);
       exportDescriptors.push({
         kind,
         badge: getExportBadge(kind, isHdActive),
         fileBaseName: getExportFileBaseName(kind, isHdActive),
-        sourceCanvas: geocolourCanvas,
+        sourceCanvas: productCanvas,
         isNightFallback: false,
       });
       return;
@@ -1277,11 +1295,13 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
   }> = [];
   for (let index = 0; index < selectedDescriptors.length; index += 1) {
     const descriptor = selectedDescriptors[index];
-    const blob = await getBlob(
-      descriptor.sourceCanvas,
-      descriptor.badge,
-      descriptor.isNightFallback ? nightFallbackFor(descriptor.kind) : null,
-    );
+    const nightFallback = descriptor.isNightFallback ? nightFallbackFor(descriptor.kind) : null;
+    const standIn: StandInBadge | null = nightFallback
+      ? { label: exportOverlayLocale.nightFallbackLabel, value: exportOverlayLocale.nightFallbackValue[nightFallback] }
+      : descriptor.kind === 'fog' && fogStandInReason
+        ? { label: exportOverlayLocale.fogStandInLabel[fogStandInReason], value: exportOverlayLocale.nightFallbackValue.geocolour }
+        : null;
+    const blob = await getBlob(descriptor.sourceCanvas, descriptor.badge, standIn);
     generatedFiles.push({ descriptor, blob });
     if (onProgress) {
       onProgress(45 + Math.round(((index + 1) / selectedDescriptors.length) * 45));

@@ -44,6 +44,12 @@ usually one 10-minute step earlier than without it. If `h40b` stops being
 published, the latest time stops with it while rain is on; switching rain off
 lets it move again.
 
+Fog is probed only while it is drawn (`getDrawnBaseProduct`), GeoColour
+otherwise. Where the sun stays down all day (far north in winter), fog is
+drawn up to 09:50 UTC and its next image is 14:00: with fog selected there,
+"Dernier" holds at 09:50 until the 14:00 image is published (about 14:30 UTC),
+then jumps. Moving the time into the gap by hand shows GeoColour.
+
 Monotonicity is scoped to a stable layer set: bringing a laggier layer into
 view may legitimately move the verified latest backwards, so the first probe
 after a layer-set change may lower it, while noise within one set may not.
