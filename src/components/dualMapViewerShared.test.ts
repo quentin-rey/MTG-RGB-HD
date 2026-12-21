@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -6,10 +8,12 @@ import {
   computeHdPreviewBoost,
   computeLayerBlendState,
   computeLayerFilterValues,
+  decodeLineDataset,
   DEFAULT_ACTIVE_LAYERS,
   getAvailableExportKindsFromLayers,
   getRenderedLayers,
   getRenderedWmsLayers,
+  getWatermarkText,
   LAYER_GEOCOLOUR,
   LAYER_LIGHTNING,
   LAYER_PRECIPITATION,
@@ -497,5 +501,52 @@ describe('city labels', () => {
     const above = estimateCityLabelBox(0, 0, 'Clermont-Ferrand', 6);
     expect(labelBoxesOverlap(above, estimateCityLabelBox(20, 40, 'Lyon', 6))).toBe(false);
     expect(labelBoxesOverlap(above, estimateCityLabelBox(20, 20, 'Lyon', 6))).toBe(true);
+  });
+});
+
+describe('geographic layers', () => {
+  it('decodes a line dataset into one multi-line feature', () => {
+    const decoded = decodeLineDataset({ scale: 10, lines: [[23, 485, 1, -2, 0, 3], [-10, 0, 5, 5]] });
+    expect(decoded.features).toHaveLength(1);
+    expect(decoded.features[0].geometry).toEqual({
+      type: 'MultiLineString',
+      coordinates: [[[2.3, 48.5], [2.4, 48.3], [2.4, 48.6]], [[-1, 0], [-0.5, 0.5]]],
+    });
+  });
+
+  it('refuses anything that is not a line dataset', () => {
+    expect(() => decodeLineDataset(null)).toThrow();
+    expect(() => decodeLineDataset({ type: 'FeatureCollection', features: [] })).toThrow();
+    expect(() => decodeLineDataset({ scale: 0, lines: [] })).toThrow();
+    expect(() => decodeLineDataset({ scale: 10, lines: [[1, 2, 3]] })).toThrow();
+  });
+
+  it('credits the sources of the layers drawn in the watermark', () => {
+    expect(getWatermarkText('Sources: EUMETSAT / MTG | MTG-RGB-HD', [])).toBe('Sources: EUMETSAT / MTG | MTG-RGB-HD');
+    expect(getWatermarkText('Sources: EUMETSAT / MTG | MTG-RGB-HD', ['Natural Earth', 'IGN Admin Express 2026']))
+      .toBe('Sources: EUMETSAT / MTG · Natural Earth · IGN Admin Express 2026 | MTG-RGB-HD');
+    expect(getWatermarkText('Source: EUMETSAT / MTG | MTG-RGB-HD', ['Natural Earth']))
+      .toBe('Sources: EUMETSAT / MTG · Natural Earth | MTG-RGB-HD');
+  });
+
+  // The files the app ships, as scripts/build-geo.ts wrote them.
+  it.each([
+    ['borders.json', { west: -81, east: 81, south: -81, north: 81 }],
+    ['departments.json', { west: -62, east: 56, south: -22, north: 52 }],
+  ])('ships %s decodable and where it belongs', (file, bounds) => {
+    const decoded = decodeLineDataset(JSON.parse(readFileSync(`public/data/${file}`, 'utf8')));
+    const lines = decoded.features[0].geometry.coordinates;
+    expect(lines.length).toBeGreaterThan(100);
+    const extent = lines.flat().reduce(
+      (box, [lng, lat]) => ({
+        west: Math.min(box.west, lng), east: Math.max(box.east, lng),
+        south: Math.min(box.south, lat), north: Math.max(box.north, lat),
+      }),
+      { west: Infinity, east: -Infinity, south: Infinity, north: -Infinity },
+    );
+    expect(extent.west).toBeGreaterThanOrEqual(bounds.west);
+    expect(extent.east).toBeLessThanOrEqual(bounds.east);
+    expect(extent.south).toBeGreaterThanOrEqual(bounds.south);
+    expect(extent.north).toBeLessThanOrEqual(bounds.north);
   });
 });

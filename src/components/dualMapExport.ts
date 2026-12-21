@@ -10,6 +10,7 @@ import {
   getExportBadge,
   getExportKindLayers,
   getDrawnOverlays,
+  getWatermarkText,
   getExportKindProduct,
   getExportFileBaseName,
   getHdEnhancementProfile,
@@ -404,8 +405,9 @@ function applyWatermark(
   height: number,
   locale: ExportOverlayLocale,
   scale: number,
+  overlaySources: string[],
 ) {
-  const text = locale.watermarkText;
+  const text = getWatermarkText(locale.watermarkText, overlaySources);
   const horizontalPadding = 12 * scale;
   const badgeHeight = 28 * scale;
   const margin = 10 * scale;
@@ -1073,7 +1075,9 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     return outputCanvas;
   };
 
-  const drawOverlays = async (context: CanvasRenderingContext2D, canvasWidth: number, canvasHeight: number) => {
+  /** Draws borders, departments and cities, and returns the sources of what it drew. */
+  const drawOverlays = async (context: CanvasRenderingContext2D, canvasWidth: number, canvasHeight: number): Promise<string[]> => {
+    const sources = new Set<string>();
     // Stroke style and width are read from the context, which every caller sets just above.
     const drawGeoJsonFeatures = (geoJsonData: any) => {
       const drawLineString = (coords: any[]) => {
@@ -1095,6 +1099,8 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
           feature.geometry.coordinates.forEach((polygon: any[]) => {
             polygon.forEach(drawLineString);
           });
+        } else if (feature.geometry.type === 'MultiLineString') {
+          feature.geometry.coordinates.forEach(drawLineString);
         } else if (feature.geometry.type === 'LineString') {
           drawLineString(feature.geometry.coordinates);
         }
@@ -1115,6 +1121,7 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
       context.beginPath();
       drawGeoJsonFeatures(data);
       context.restore();
+      sources.add('Natural Earth');
     }
 
     const departments = mapOptions.showFranceDepartments && departmentsData ? await departmentsData : null;
@@ -1127,6 +1134,7 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
       context.beginPath();
       drawGeoJsonFeatures(data);
       context.restore();
+      sources.add('IGN Admin Express 2026');
     }
 
     if (mapOptions.showCities) {
@@ -1163,7 +1171,9 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
       });
 
       context.restore();
+      sources.add('Natural Earth');
     }
+    return [...sources];
   };
 
   // What goes over every kind, in the map's order: fires, then the overlays (drawn in `getBlob`,
@@ -1199,7 +1209,7 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     overlayCtx.putImageData(fireHotspotImage, 0, 0);
   }
 
-  await drawOverlays(bordersCtx, width, height);
+  const overlaySources = await drawOverlays(bordersCtx, width, height);
   onProgress?.(45);
 
   const mimeType = imageFormat === 'jpeg' ? 'image/jpeg' : 'image/png';
@@ -1230,7 +1240,7 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     tempCtx.globalCompositeOperation = 'source-over';
     tempCtx.drawImage(bordersCanvas, 0, 0);
     applyTopInfoBadges(tempCtx, exportUtcLabel, layerType, exportOverlayLocale, overlayScale, fireHotspotEnabled, standIn, drawnOverlays);
-    applyWatermark(tempCtx, width, height, exportOverlayLocale, overlayScale);
+    applyWatermark(tempCtx, width, height, exportOverlayLocale, overlayScale, overlaySources);
 
     return new Promise((resolve, reject) => {
       tempCanvas.toBlob((blob) => {

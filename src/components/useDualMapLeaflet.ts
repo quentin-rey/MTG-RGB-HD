@@ -5,16 +5,18 @@ import {
   type ActiveLayers,
   type BaseProduct,
   type LayerBlendState,
+  BORDERS_DATA_URL,
   CITIES_DATA_URL,
   computeCloudOnlyIrRgba,
   computeFireHotspotRgba,
   computeLayerBlendState,
-  COUNTRY_BORDERS_GEOJSON_URL,
+  decodeLineDataset,
   DEFAULT_FRANCE_BOUNDS,
   DEFAULT_MAP_CENTER,
   type FireHotspotThresholds,
-  FRANCE_DEPARTMENTS_GEOJSON_URL,
+  DEPARTMENTS_DATA_URL,
   getSolarElevation,
+  IGN_ATTRIBUTION,
   LAYER_FIRETEMP,
   LAYER_GEOCOLOUR,
   LAYER_FOG,
@@ -22,6 +24,7 @@ import {
   getFogStandInReason,
   LAYER_IR,
   getDrawnOverlays,
+  NATURAL_EARTH_ATTRIBUTION,
   isOverlayAvailableAt,
   OVERLAY_IDS,
   OVERLAYS,
@@ -1866,11 +1869,12 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     const map2 = map2Instance.current;
     if (!mapsReady || !map2) return;
 
-    const loadGeoJson = (url: string, what: string): Promise<GeoJSON.GeoJsonObject | null> => fetch(url)
+    const loadLines = (url: string, what: string): Promise<GeoJSON.GeoJsonObject | null> => fetch(url)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<GeoJSON.GeoJsonObject>;
+        return res.json();
       })
+      .then(decodeLineDataset)
       .catch((err) => {
         console.error(`Could not load ${what}:`, err);
         return null;
@@ -1879,25 +1883,26 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     const departmentsStyle = { color: `rgba(225, 225, 230, ${departmentsStrokeOpacity})`, weight: 1, fillOpacity: 0 };
 
     // Nothing is requested until an overlay is actually wanted: with all three off, which is the
-    // default, the map costs no dataset at all.
+    // default, the map costs no dataset at all. Each layer carries its credit, which the attribution
+    // control shows while the layer is on the map.
     if (mapOptions.showBorders && !map2BordersRef.current) {
-      const layer = L.geoJSON(undefined, { style: borderStyle, interactive: false });
+      const layer = L.geoJSON(undefined, { style: borderStyle, interactive: false, attribution: NATURAL_EARTH_ATTRIBUTION });
       map2BordersRef.current = layer;
-      bordersDataRef.current = loadGeoJson(COUNTRY_BORDERS_GEOJSON_URL, 'borders').then((data) => {
+      bordersDataRef.current = loadLines(BORDERS_DATA_URL, 'borders').then((data) => {
         if (data) layer.addData(data);
         return data;
       });
     }
     if (mapOptions.showFranceDepartments && !map2DepartmentsRef.current) {
-      const layer = L.geoJSON(undefined, { style: departmentsStyle, interactive: false });
+      const layer = L.geoJSON(undefined, { style: departmentsStyle, interactive: false, attribution: IGN_ATTRIBUTION });
       map2DepartmentsRef.current = layer;
-      departmentsDataRef.current = loadGeoJson(FRANCE_DEPARTMENTS_GEOJSON_URL, 'France departments').then((data) => {
+      departmentsDataRef.current = loadLines(DEPARTMENTS_DATA_URL, 'France departments').then((data) => {
         if (data) layer.addData(data);
         return data;
       });
     }
     if (mapOptions.showCities && !map2CitiesRef.current) {
-      map2CitiesRef.current = L.layerGroup();
+      map2CitiesRef.current = L.layerGroup([], { attribution: NATURAL_EARTH_ATTRIBUTION });
       cityLoadPromiseRef.current = fetch(CITIES_DATA_URL)
         .then((res) => {
           if (!res.ok) throw new Error(`HTTP ${res.status}`);

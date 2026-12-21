@@ -6,7 +6,8 @@
   live Leaflet maps. Builds WMS image requests directly (`buildWmsUrl`),
   composites layers on `<canvas>`, applies the HD-enhancement algorithm
   (`applyHdEnhancement`: sharpen/local-contrast/highlight-shadow protection/
-  noise reduction), draws overlay watermarks/info badges, and exposes
+  noise reduction), draws overlay watermarks/info badges (the watermark adds
+  Natural Earth and IGN when borders, cities or departments are drawn), and exposes
   `downloadSatellitePack` (PNG/JPEG stills — a single file directly via
   file-saver if exactly one kind is selected, otherwise a ZIP via JSZip),
   `generateExportPreviews` (same pipeline at a small `maxDimension`, returning

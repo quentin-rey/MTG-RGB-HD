@@ -11,11 +11,22 @@
   Overlay data is loaded **on first activation only** (`bordersDataRef`,
   `departmentsDataRef`, `cityLoadPromiseRef`, all promises so an export can
   await them); all three used to load at startup, 25 MB per visit with every
-  overlay off. Borders and departments come from URLs pinned to a commit
-  (`dualMapViewerShared.ts`); cities ship with the app as
-  `public/data/cities.json`, a 216 KB `[lng, lat, population, name]` trim of
-  Natural Earth's 19.4 MB file. The export draws from the raw data, never from
-  a Leaflet layer. City names go through `escapeHtml` because `divIcon` uses
+  overlay off. All three ship with the app, under `public/data/`, so the
+  only host the app talks to is EUMETSAT's. Cities are a 216 KB
+  `[lng, lat, population, name]` trim of Natural Earth's 19.4 MB file
+  (`npm run data:cities`). Borders are Natural Earth's 1:10m land boundaries
+  and coastline as lines, kept within the disk MTG sees, simplified to
+  0.002°: 1.5 MB, 0.6 MB compressed, where 14.6 MB of country polygons used to
+  come from GitHub. Departments are IGN's ADMIN EXPRESS COG CARTO PE (Licence
+  Ouverte), 0.5 MB, 0.2 MB compressed (`npm run data:geo` for both). Their
+  lines are stored as integers in 1/10 000 degree, each point as the
+  difference from the one before; `decodeLineDataset` turns a file back into
+  one `MultiLineString` feature, so each layer is a single SVG path. Each layer
+  carries its credit as its Leaflet `attribution` (Natural Earth for borders
+  and cities, IGN for departments): the attribution control shows it only
+  while the layer is on the map. The export draws from the raw data, never from
+  a Leaflet layer, and names the sources it drew in the watermark
+  (`getWatermarkText`). City names go through `escapeHtml` because `divIcon` uses
   innerHTML. There used to be a hidden 1px second map; it only carried a copy
   of the overlays and is gone.
 
