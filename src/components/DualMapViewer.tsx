@@ -23,6 +23,9 @@ import {
   safeSetLocalStorage,
   sanitizeActiveLayers,
   sanitizeBaseProduct,
+  sanitizeOverlays,
+  getDrawnOverlays,
+  type OverlayId,
   sanitizeMapOptions,
   sanitizeUtcDateValue,
   sanitizeUtcMinuteValue,
@@ -514,6 +517,12 @@ export default function DualMapViewer() {
       : sanitizeBaseProduct(readStoredJson<unknown>(STORAGE_KEYS.baseProduct, DEFAULT_BASE_PRODUCT))
   ));
   const renderedLayers = getRenderedLayers(activeLayers, baseProduct);
+  // Like the product, a link decides alone: one made before overlays existed means none.
+  const [overlays, setOverlays] = useState<OverlayId[]>(() => (
+    sharedSnapshot
+      ? sanitizeOverlays(sharedSnapshot.overlays)
+      : sanitizeOverlays(readStoredJson<unknown>(STORAGE_KEYS.overlays, []))
+  ));
   const [fireHotspotEnabled, setFireHotspotEnabled] = useState<boolean>(() => {
     if (typeof sharedSnapshot?.fireHotspotEnabled === 'boolean') return sharedSnapshot.fireHotspotEnabled;
     return readStoredJson<boolean>(STORAGE_KEYS.fireHotspotEnabled, false);
@@ -731,6 +740,10 @@ export default function DualMapViewer() {
   }, [baseProduct]);
 
   useEffect(() => {
+    safeSetLocalStorage(STORAGE_KEYS.overlays, JSON.stringify(overlays));
+  }, [overlays]);
+
+  useEffect(() => {
     safeSetLocalStorage(STORAGE_KEYS.fireHotspotEnabled, JSON.stringify(fireHotspotEnabled));
   }, [fireHotspotEnabled]);
 
@@ -942,6 +955,10 @@ export default function DualMapViewer() {
     safeSetLocalStorage(STORAGE_KEYS.playbackCustomEndStep, JSON.stringify(playbackRange.endStep));
   }, [playbackRange.date, playbackRange.startStep, playbackRange.endStep]);
 
+  // Before an overlay's first image, nothing is drawn or fetched for it (see `OverlayDefinition`).
+  // What the freshness probe checks; the map decides from the time it shows (useDualMapLeaflet).
+  const drawnOverlays = getDrawnOverlays(overlays, currentTime);
+
   const {
     cityLoadPromiseRef,
     effectiveHybridVisOpacity,
@@ -964,6 +981,7 @@ export default function DualMapViewer() {
     autoReduceVisAtNight,
     activeLayers: renderedLayers,
     baseProduct,
+    overlays,
     currentTime,
     fireHotspotEnabled,
     fireHotspotMinBrightness,
@@ -994,6 +1012,7 @@ export default function DualMapViewer() {
       baseProduct,
     }),
     fireHotspotEnabled,
+    overlays: drawnOverlays,
   });
   const renderedWmsLayersKey = [...renderedWmsLayers].sort().join(',');
 
@@ -1373,6 +1392,7 @@ export default function DualMapViewer() {
     return [
       animationKind, playbackQuality, view,
       `${baseProduct}:${renderedLayers.rgb}${renderedLayers.vis}${renderedLayers.ir}`,
+      overlays.join('+'),
       fireHotspotEnabled, fireHotspotMinBrightness, fireHotspotMinRedBlueDiff, fireHotspotOpacity,
       irStyle, visBrightness, visContrast,
       hdEnhanceEnabled, hdEnhanceHighlightProtection, hdEnhanceLocalContrast, hdEnhanceNoiseReduction,
@@ -1482,6 +1502,7 @@ export default function DualMapViewer() {
         map: map2Instance.current,
         mapContainer: map2Ref.current,
         activeLayers: renderedLayers,
+        overlays,
         fireHotspotEnabled,
         fireHotspotMinBrightness,
         fireHotspotMinRedBlueDiff,
@@ -1611,6 +1632,7 @@ export default function DualMapViewer() {
         map: map2Instance.current,
         mapContainer: map2Ref.current,
         activeLayers: renderedLayers,
+        overlays,
         fireHotspotEnabled,
         fireHotspotMinBrightness,
         fireHotspotMinRedBlueDiff,
@@ -1868,6 +1890,7 @@ export default function DualMapViewer() {
       mapContainer: map2Ref.current,
       currentTime,
       activeLayers: renderedLayers,
+      overlays,
       fireHotspotEnabled,
       fireHotspotMinBrightness,
       fireHotspotMinRedBlueDiff,
@@ -1994,6 +2017,7 @@ export default function DualMapViewer() {
     const snapshot: ShareSnapshot = {
       activeLayers,
       baseProduct,
+      overlays,
       autoReduceVisAtNight,
       currentTime,
       fireHotspotEnabled,
@@ -2382,6 +2406,9 @@ export default function DualMapViewer() {
             mapOptions={mapOptions}
             onActiveLayersChange={(next) => setActiveLayers(sanitizeActiveLayers(next))}
             onBaseProductChange={setBaseProduct}
+            currentTime={currentTime}
+            overlays={overlays}
+            onOverlaysChange={setOverlays}
             onAutoReduceVisAtNightChange={setAutoReduceVisAtNight}
             onFireHotspotEnabledChange={setFireHotspotEnabled}
             onFireHotspotMinBrightnessChange={setFireHotspotMinBrightness}

@@ -19,6 +19,19 @@
   innerHTML. There used to be a hidden 1px second map; it only carried a copy
   of the overlays and is gone.
 
+  Overlays from `OVERLAYS` (lightning) are plain WMS tile layers at z-index
+  350, above the fire layer (340) and below the borders and cities in the
+  overlay pane, the order the export draws them in. Always `image/png`:
+  `image/vnd.jpeg-png` can come back as an opaque JPEG, which for a layer
+  empty almost everywhere would hide the map. They are built when switched on
+  and then moved with `setParams` by the time effect, with the other WMS
+  layers, so they switch in the same frame as the base; that effect skips an
+  overlay with no image at the new time (`overlayLayersAt`). Which overlays
+  exist is decided from `displayedTime`, not `currentTime`: built at the
+  requested time while the base still shows one before the first image, the
+  layer would be asked for that older time and get the first image back.
+  Like the fire layer, they stay out of the loading indicator.
+
   The "Chargement des tuiles" indicator (`bindLayerLoading`) is the one piece
   here that is easy to get subtly wrong, and did get it wrong twice (issue
   #49). Two rules:

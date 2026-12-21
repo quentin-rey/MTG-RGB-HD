@@ -11,7 +11,12 @@ import {
   getRenderedLayers,
   getRenderedWmsLayers,
   LAYER_GEOCOLOUR,
+  LAYER_LIGHTNING,
   NO_LAYERS,
+  floorToTenMinutes,
+  getDrawnOverlays,
+  isOverlayAvailableAt,
+  sanitizeOverlays,
   sanitizeBaseProduct,
   getDefaultExportKinds,
   isHdEnhancementActive,
@@ -310,5 +315,46 @@ describe('base products', () => {
     expect(getAvailableExportKindsFromLayers({ rgb: true, vis: true, ir: false }, 'geocolour')).toEqual(['geocolour']);
     expect(getDefaultExportKinds(NO_LAYERS, true, 'geocolour')).toEqual(['geocolour']);
     expect(getAvailableExportKindsFromLayers({ rgb: true, vis: true, ir: false })).toEqual(['vis', 'rgb', 'hd']);
+  });
+});
+
+describe('overlays', () => {
+  it('reads links and storage, dropping unknown ids and repeats', () => {
+    expect(sanitizeOverlays(['lightning'])).toEqual(['lightning']);
+    expect(sanitizeOverlays(['lightning', 'lightning', 'rain'])).toEqual(['lightning']);
+    expect(sanitizeOverlays(undefined)).toEqual([]);
+    expect(sanitizeOverlays('lightning')).toEqual([]);
+  });
+
+  // The time dimension snaps to the nearest image: before the first one, it would show that one.
+  it('has no lightning before its first image', () => {
+    expect(isOverlayAvailableAt('lightning', '2025-05-30T14:50')).toBe(false);
+    expect(isOverlayAvailableAt('lightning', '2025-05-30T15:00')).toBe(true);
+    expect(isOverlayAvailableAt('lightning', '2025-05-30T15:00:00.000Z')).toBe(true);
+    expect(getDrawnOverlays(['lightning'], '2025-01-01T12:00')).toEqual([]);
+    expect(getDrawnOverlays(['lightning'], '2026-12-19T12:00')).toEqual(['lightning']);
+  });
+
+  it('checks the freshness of a drawn overlay, on any base', () => {
+    const geocolour = computeLayerBlendState({
+      activeLayers: DEFAULT_ACTIVE_LAYERS,
+      rgbHdOpacity: 0.6,
+      sandwichOpacity: 0.4,
+      autoReduceVisAtNight: true,
+      solarElevation: -30,
+      baseProduct: 'geocolour',
+    });
+    expect(getRenderedWmsLayers({
+      activeLayers: NO_LAYERS, blendState: geocolour, fireHotspotEnabled: false, overlays: ['lightning'],
+    })).toEqual([LAYER_GEOCOLOUR, LAYER_LIGHTNING]);
+    expect(getRenderedWmsLayers({
+      activeLayers: NO_LAYERS, blendState: geocolour, fireHotspotEnabled: false, overlays: [],
+    })).toEqual([LAYER_GEOCOLOUR]);
+  });
+
+  // Lightning is published every 5 minutes; the slider walks 10.
+  it('floors a verified latest time to the 10-minute grid', () => {
+    expect(floorToTenMinutes('2026-12-19T12:45')).toBe('2026-12-19T12:40');
+    expect(floorToTenMinutes('2026-12-19T12:40')).toBe('2026-12-19T12:40');
   });
 });

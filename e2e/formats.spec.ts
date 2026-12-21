@@ -13,11 +13,16 @@ const isColour = (request: ImageRequest) => /rgb_truecolour|vis06/.test(request.
 const isIr = (request: ImageRequest) => /ir105/.test(request.layer);
 
 test('animation and previews ask for compact images, the still export for PNG', async ({ page }) => {
+  // Previews, a still export and a three-layer animation in one test: WebKit on CI took 35 to
+  // 59 s of the 60 s budget and began to fail. The format is all this checks, so the animation is
+  // rendered at the smallest size, and the budget is tripled.
+  test.slow();
   const wms = await stubImagery(page);
   await page.goto(viewLink({
     currentTime: '2026-12-19T12:00',
     activeLayers: { rgb: true, vis: true, ir: true },
     language: 'fr',
+    playbackQuality: 960,
     mapOptions: { showBorders: false, showCities: false, showFranceDepartments: false },
   }));
   await expect(page.locator('.leaflet-tile-loaded').first()).toBeVisible();
@@ -45,7 +50,7 @@ test('animation and previews ask for compact images, the still export for PNG', 
   mark = wms.imageRequests();
   await page.getByRole('button', { name: 'Animation', exact: true }).click();
   await page.getByRole('button', { name: /^Lire l'animation/ }).click();
-  await expect(page.getByLabel('Mettre en pause')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByLabel('Mettre en pause')).toBeVisible({ timeout: 90_000 });
   const frames = since(mark).filter((request) => request.width > 256);
   expect(frames.filter(isColour).length).toBeGreaterThan(0);
   expect(frames.filter(isColour).every((request) => request.format === COMPACT), JSON.stringify(frames)).toBe(true);

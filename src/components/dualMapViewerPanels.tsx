@@ -11,7 +11,12 @@ import {
   getExportKindLayers,
   getNightFallbackBase,
   getSinglePanelTitle,
+  isOverlayAvailableAt,
   type NightFallbackBase,
+  OVERLAY_IDS,
+  OVERLAYS,
+  type OverlayId,
+  sanitizeOverlays,
   IR_STYLES,
   themedClass,
   type ExportKind,
@@ -1106,6 +1111,46 @@ export function TimeDock(props: TimeDockProps) {
   );
 }
 
+/** The scale EUMETSAT draws the layer with (its GetLegendGraphic), so the colours read the same. */
+const OVERLAY_TEXT_KEYS = {
+  lightning: { label: 'overlayLightning', unit: 'overlayLightningUnit' },
+} as const satisfies Record<OverlayId, { label: string; unit: string }>;
+
+const OVERLAY_LEGENDS: Record<OverlayId, { gradient: string; ticks: Array<{ at: number; label: string }> }> = {
+  lightning: {
+    // Sampled from the legend image: yellow-orange-red, logarithmic from 1 to 20 and more.
+    gradient: 'linear-gradient(to right, #ffffc9 0%, #ffeda2 10%, #fed16d 27%, #fd8339 53%, #eb2b20 72%, #c90822 85%, #ac0026 93%, #8b0026 100%)',
+    ticks: [{ at: 0, label: '1' }, { at: 53, label: '10' }, { at: 100, label: '20+' }],
+  },
+};
+
+function formatArchiveStart(archiveStart: string): string {
+  const [year, month, day] = archiveStart.slice(0, 10).split('-');
+  return `${day}/${month}/${year}`;
+}
+
+function OverlayLegend(props: { id: OverlayId; t: Translator; isLight: boolean }) {
+  const { id, t, isLight } = props;
+  const legend = OVERLAY_LEGENDS[id];
+  return (
+    <div className="pl-6 pt-1" data-testid={`overlay-legend-${id}`}>
+      <div className="h-2 rounded-sm" style={{ background: legend.gradient }} aria-hidden="true" />
+      <div className={`relative h-4 text-[10px] font-mono ${themedClass(isLight, 'text-slate-500', 'text-slate-400')}`}>
+        {legend.ticks.map((tick) => (
+          <span
+            key={tick.label}
+            className="absolute top-0.5"
+            style={tick.at === 0 ? { left: 0 } : tick.at === 100 ? { right: 0 } : { left: `${tick.at}%`, transform: 'translateX(-50%)' }}
+          >
+            {tick.label}
+          </span>
+        ))}
+      </div>
+      <div className={`text-[11px] ${themedClass(isLight, 'text-slate-500', 'text-slate-400')}`}>{t(OVERLAY_TEXT_KEYS[id].unit)}</div>
+    </div>
+  );
+}
+
 type AdjustmentsPanelProps = {
   activeLayers: ActiveLayers;
   adjustmentsRef: React.RefObject<HTMLDivElement | null>;
@@ -1125,6 +1170,10 @@ type AdjustmentsPanelProps = {
   irStyle: IrStyle;
   isOpen: boolean;
   mapOptions: MapOptions;
+  /** The time on screen: an overlay without an image then cannot be switched on. */
+  currentTime: string;
+  overlays: OverlayId[];
+  onOverlaysChange: (next: OverlayId[]) => void;
   onAutoReduceVisAtNightChange: (value: boolean) => void;
   onHdEnhanceEnabledChange: (value: boolean) => void;
   onHdEnhanceHighlightProtectionChange: (value: number) => void;
@@ -1176,6 +1225,9 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
     irStyle,
     isOpen,
     mapOptions,
+    currentTime,
+    overlays,
+    onOverlaysChange,
     onAutoReduceVisAtNightChange,
     onHdEnhanceEnabledChange,
     onHdEnhanceHighlightProtectionChange,
@@ -1317,6 +1369,40 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                   />
                 </div>
               )}
+              {OVERLAY_IDS.map((id) => {
+                const isAvailable = isOverlayAvailableAt(id, currentTime);
+                const isOn = overlays.includes(id);
+                const unavailableText = t('overlayUnavailableBefore').replace('{date}', formatArchiveStart(OVERLAYS[id].archiveStart));
+                return (
+                  <div key={id}>
+                    <label
+                      className={`flex items-center gap-2 text-sm transition-colors ${
+                        isAvailable
+                          ? `cursor-pointer ${themedClass(isLight, 'text-slate-700 hover:text-slate-900', 'text-slate-300 hover:text-white')}`
+                          : themedClass(isLight, 'text-slate-400', 'text-slate-500')
+                      }`}
+                      title={isAvailable ? undefined : unavailableText}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isOn && isAvailable}
+                        disabled={!isAvailable}
+                        onChange={(e) => onOverlaysChange(sanitizeOverlays(
+                          e.target.checked ? [...overlays, id] : overlays.filter((other) => other !== id),
+                        ))}
+                        className="w-4 h-4 rounded-sm accent-blue-500"
+                      />
+                      {t(OVERLAY_TEXT_KEYS[id].label)}
+                    </label>
+                    {!isAvailable && (
+                      <div className={`pl-6 text-[11px] ${themedClass(isLight, 'text-slate-500', 'text-slate-400')}`}>
+                        {unavailableText}
+                      </div>
+                    )}
+                    {isOn && isAvailable && <OverlayLegend id={id} t={t} isLight={isLight} />}
+                  </div>
+                );
+              })}
             </div>
 
             {activeLayers.vis && (
@@ -2596,6 +2682,10 @@ type Map2ControlBarProps = {
   isAdjustmentsOpen: boolean;
   isFireHotspotOpen: boolean;
   mapOptions: MapOptions;
+  /** The time on screen: an overlay without an image then cannot be switched on. */
+  currentTime: string;
+  overlays: OverlayId[];
+  onOverlaysChange: (next: OverlayId[]) => void;
   onActiveLayersChange: (next: ActiveLayers) => void;
   onAutoReduceVisAtNightChange: (value: boolean) => void;
   onFireHotspotEnabledChange: (value: boolean) => void;
@@ -2663,6 +2753,9 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
     isAdjustmentsOpen,
     isFireHotspotOpen,
     mapOptions,
+    currentTime,
+    overlays,
+    onOverlaysChange,
     onActiveLayersChange,
     onAutoReduceVisAtNightChange,
     onFireHotspotEnabledChange,
@@ -2826,6 +2919,9 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
         onHdEnhanceStrengthChange={onHdEnhanceStrengthChange}
         onIrStyleChange={onIrStyleChange}
         onMapOptionsChange={onMapOptionsChange}
+        currentTime={currentTime}
+        overlays={overlays}
+        onOverlaysChange={onOverlaysChange}
         onReset={onResetAdjustments}
         onRgbHdOpacityChange={onRgbHdOpacityChange}
         onRgbSaturationChange={onRgbSaturationChange}

@@ -1,6 +1,7 @@
 import {
   type ActiveLayers,
   type BaseProduct,
+  type OverlayId,
   type HdEnhancementPreset,
   type MapOptions,
   type MapViewState,
@@ -23,6 +24,8 @@ export type ShareSnapshot = {
   activeLayers: ActiveLayers;
   /** Absent from links made before products existed: read as the composite. */
   baseProduct?: BaseProduct;
+  /** Absent from links made before overlays existed: read as none. */
+  overlays?: OverlayId[];
   autoReduceVisAtNight: boolean;
   currentTime: string;
   fireHotspotEnabled: boolean;

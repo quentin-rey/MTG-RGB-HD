@@ -18,6 +18,11 @@ import {
   LAYER_FIRETEMP,
   LAYER_GEOCOLOUR,
   LAYER_IR,
+  getDrawnOverlays,
+  isOverlayAvailableAt,
+  OVERLAY_IDS,
+  OVERLAYS,
+  type OverlayId,
   LAYER_RGB,
   LAYER_VIS,
   WMS_URL_DIRECT,
@@ -100,6 +105,8 @@ type UseDualMapLeafletArgs = {
   /** The layers drawn: `NO_LAYERS` under any product but the composite (getRenderedLayers). */
   activeLayers: ActiveLayers;
   baseProduct: BaseProduct;
+  /** Overlays switched on. Each is drawn from the time on screen that has an image for it. */
+  overlays: readonly OverlayId[];
   fireHotspotEnabled: boolean;
   fireHotspotMinBrightness: number;
   fireHotspotMinRedBlueDiff: number;
@@ -118,6 +125,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     currentTime,
     activeLayers,
     baseProduct,
+    overlays,
     fireHotspotEnabled,
     fireHotspotMinBrightness,
     fireHotspotMinRedBlueDiff,
@@ -139,6 +147,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
   const irOverlayLayerRef = useRef<L.TileLayer.WMS | null>(null);
   const irCloudOnlyLayerRef = useRef<L.GridLayer | null>(null);
   const fireHotspotLayerRef = useRef<L.GridLayer | null>(null);
+  const overlayLayersRef = useRef<Map<OverlayId, L.TileLayer.WMS>>(new Map());
   const fireHotspotTileCacheRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
   const fireHotspotTileCacheOrderRef = useRef<string[]>([]);
   const fireHotspotThresholdDebounceRef = useRef<number | null>(null);
@@ -441,6 +450,27 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
       opacity: 0,
     } as any);
   };
+
+  // Above the fire layer (340) and below the borders and cities, which live in the overlay pane.
+  // Always PNG: `image/vnd.jpeg-png` can come back as an opaque JPEG, which for a layer empty
+  // almost everywhere would hide the whole map.
+  const createOverlayLayer = (id: OverlayId, isoTime: string) => L.tileLayer.wms(WMS_URL_DIRECT, {
+    layers: OVERLAYS[id].wmsLayer,
+    styles: '',
+    format: 'image/png',
+    transparent: true,
+    time: isoTime,
+    keepBuffer: 2,
+    updateWhenIdle: true,
+    className: `overlay-layer-tiles overlay-${id}-layer-tiles`,
+    zIndex: 350 + OVERLAY_IDS.indexOf(id),
+  } as any);
+
+  // An overlay with no image at `time` is never asked for it: the overlay effect below removes it
+  // in the same commit, but the time switch runs first.
+  const overlayLayersAt = (time: string) => [...overlayLayersRef.current]
+    .filter(([id]) => isOverlayAvailableAt(id, time))
+    .map(([, layer]) => layer);
 
   const countPendingTiles = () => {
     let total = 0;
@@ -1372,6 +1402,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
         irFallbackBaseLayerRef.current?.setParams({ time: isoTime, styles: irStyle } as any);
         visOverlayLayerRef.current?.setParams({ time: isoTime } as any);
         irOverlayLayerRef.current?.setParams({ time: isoTime } as any);
+        overlayLayersAt(currentTime).forEach((layer) => layer.setParams({ time: isoTime } as any));
         // The canvas layers and the blend follow, in the same render as the base layer's switch.
         setDisplayedTime(currentTime);
       };
@@ -1383,6 +1414,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
         irFallbackBaseLayerRef.current,
         visOverlayLayerRef.current,
         irOverlayLayerRef.current,
+        ...overlayLayersAt(currentTime),
       ].filter((layer): layer is L.TileLayer.WMS => Boolean(layer) && Boolean((layer as any)._map));
 
       // Nothing to preserve on the very first pass: the mount effect built these layers with this
@@ -1648,6 +1680,35 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [fireHotspotEnabled, displayedTime, debouncedFireHotspotThresholds]);
 
+  // Overlays: built when switched on, at the time on screen, then moved by `setParams` with the
+  // other WMS layers (the time effect above), so they switch in the same frame as the base. Left
+  // out of the loading indicator, like the fire layer: it is meant for the satellite imagery.
+  // Decided from `displayedTime`, not `currentTime`: a layer built at the requested time while the
+  // base still shows an older one before the overlay's first image would be asked for that older
+  // time, and the server would answer with its first image. Coming from before it, the overlay
+  // appears once the base has switched.
+  const drawnOverlays = getDrawnOverlays(overlays, displayedTime);
+  const drawnOverlaysKey = drawnOverlays.join(',');
+  useEffect(() => {
+    const map2 = map2Instance.current;
+    const layers = overlayLayersRef.current;
+    layers.forEach((layer, id) => {
+      if (map2 && drawnOverlays.includes(id)) return;
+      layer.remove();
+      layers.delete(id);
+    });
+    if (!map2) return;
+    const isoTime = new Date(displayedTime + 'Z').toISOString();
+    drawnOverlays.forEach((id) => {
+      if (layers.has(id)) return;
+      const layer = createOverlayLayer(id, isoTime);
+      layer.addTo(map2);
+      layers.set(id, layer);
+    });
+    // Keyed on the set alone: a time change moves these layers with `setParams` instead.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawnOverlaysKey]);
+
   useEffect(() => {
     const map2 = map2Instance.current;
     const visOverlayLayer = visOverlayLayerRef.current;
@@ -1776,6 +1837,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
       irOverlayLayerRef.current,
       irCloudOnlyLayerRef.current,
       fireHotspotLayerRef.current,
+      ...overlayLayersRef.current.values(),
     ].forEach((layer) => {
       if (layer && (layer as any)._map) layer.redraw();
     });

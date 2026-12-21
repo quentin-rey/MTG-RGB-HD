@@ -9,6 +9,7 @@ import {
   computeLayerFilterValues,
   getExportBadge,
   getExportKindLayers,
+  getDrawnOverlays,
   getExportKindProduct,
   getExportFileBaseName,
   getHdEnhancementProfile,
@@ -27,6 +28,8 @@ import {
   type LayerBlendState,
   type MapOptions,
   type NightFallbackBase,
+  OVERLAYS,
+  type OverlayId,
   WMS_URL_DIRECT,
 } from './dualMapViewerShared';
 import type { Language } from './i18n';
@@ -39,6 +42,8 @@ type DownloadSatellitePackOptions = {
   mapContainer: HTMLDivElement;
   currentTime: string;
   activeLayers: ActiveLayers;
+  /** Overlays switched on. Each frame draws those with an image at its own time. */
+  overlays?: readonly OverlayId[];
   fireHotspotEnabled: boolean;
   fireHotspotMinBrightness: number;
   fireHotspotMinRedBlueDiff: number;
@@ -342,6 +347,7 @@ type ExportOverlayLocale = {
   layerLabelPlural: string;
   dateUtcLabel: string;
   fireHotspotSuffix: string;
+  overlaySuffix: Record<OverlayId, string>;
   nightFallbackLabel: string;
   nightFallbackValue: Record<NightFallbackBase, string>;
 };
@@ -354,6 +360,7 @@ function getExportOverlayLocale(language: Language): ExportOverlayLocale {
       layerLabelPlural: 'LAYERS',
       dateUtcLabel: 'UTC DATE',
       fireHotspotSuffix: 'FIRE',
+      overlaySuffix: { lightning: 'LIGHTNING' },
       nightFallbackLabel: 'SUN BELOW HORIZON',
       nightFallbackValue: { ir: 'SHOWN IN IR 10.5', geocolour: 'SHOWN IN GEOCOLOUR' },
     };
@@ -365,6 +372,7 @@ function getExportOverlayLocale(language: Language): ExportOverlayLocale {
     layerLabelPlural: 'COUCHES',
     dateUtcLabel: 'DATE UTC',
     fireHotspotSuffix: 'FEUX',
+    overlaySuffix: { lightning: 'FOUDRE' },
     nightFallbackLabel: 'SOLEIL SOUS L\'HORIZON',
     nightFallbackValue: { ir: 'AFFICHÉ EN IR 10.5', geocolour: 'AFFICHÉ EN GEOCOLOUR' },
   };
@@ -499,6 +507,7 @@ function applyTopInfoBadges(
   scale: number,
   fireHotspotEnabled: boolean,
   nightFallback: NightFallbackBase | null,
+  drawnOverlays: readonly OverlayId[] = [],
 ) {
   const left = 10 * scale;
   const top = 10 * scale;
@@ -507,7 +516,12 @@ function applyTopInfoBadges(
   // compositing step in renderSatelliteFrames), so this is folded into the existing LAYER badge
   // value (e.g. "RGB+VIS+FEUX") rather than a separate badge — it reads as one more layer in the
   // composite, which is what it actually is on the rendered pixels.
-  const displayLayerType = fireHotspotEnabled ? `${layerType}+${locale.fireHotspotSuffix}` : layerType;
+  // Overlays read the same way, in drawing order: "RGB+VIS+FEUX+FOUDRE".
+  const displayLayerType = [
+    layerType,
+    ...(fireHotspotEnabled ? [locale.fireHotspotSuffix] : []),
+    ...drawnOverlays.map((id) => locale.overlaySuffix[id]),
+  ].join('+');
   const layerLabel = displayLayerType.includes('+') ? locale.layerLabelPlural : locale.layerLabelSingle;
 
   const layerBadge = drawInfoBadge(context, left, top, layerLabel, displayLayerType, scale);
@@ -649,6 +663,7 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     mapContainer,
     currentTime,
     activeLayers,
+    overlays = [],
     fireHotspotEnabled,
     fireHotspotMinBrightness,
     fireHotspotMinRedBlueDiff,
@@ -783,13 +798,23 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
   // GeoColour standing in at night.
   const needsGeocolour = requestedKinds.some((kind) => kind === 'geocolour' || nightFallbackFor(kind) === 'geocolour');
 
-  const [imgVis, imgRgb, imgIr, imgFiretemp, imgGeocolour] = await Promise.all([
+  // Overlays stay lossless and transparent whatever the source format: a compact JPEG of a layer
+  // that is empty almost everywhere would cover the whole picture.
+  // An overlay that fails to load costs the overlay, not the picture: in an animation, the frame
+  // stays, without it.
+  const wantedOverlays = getDrawnOverlays(overlays, currentTime);
+
+  const [imgVis, imgRgb, imgIr, imgFiretemp, imgGeocolour, overlayImages] = await Promise.all([
     needsVis ? loadImage(buildWmsUrl(LAYER_VIS, '', bbox, width, height, isoTime, colourSourceFormat)) : Promise.resolve(undefined),
     needsRgb ? loadImage(buildWmsUrl(LAYER_RGB, '', bbox, width, height, isoTime, colourSourceFormat)) : Promise.resolve(undefined),
     needsIr ? loadImage(buildWmsUrl(LAYER_IR, irStyle, bbox, width, height, isoTime)) : Promise.resolve(undefined),
     fireHotspotEnabled ? loadImage(buildWmsUrl(LAYER_FIRETEMP, '', bbox, width, height, isoTime)) : Promise.resolve(undefined),
     needsGeocolour ? loadImage(buildWmsUrl(LAYER_GEOCOLOUR, '', bbox, width, height, isoTime, colourSourceFormat)) : Promise.resolve(undefined),
+    Promise.all(wantedOverlays.map((id) => (
+      loadImage(buildWmsUrl(OVERLAYS[id].wmsLayer, '', bbox, width, height, isoTime)).catch(() => null)
+    ))),
   ]);
+  const drawnOverlays = wantedOverlays.filter((_id, index) => overlayImages[index] !== null);
   onProgress?.(25);
 
   const visTempCanvas = document.createElement('canvas');
@@ -1138,6 +1163,11 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     overlayCtx.putImageData(fireHotspotImage, 0, 0);
   }
 
+  // Above the fires and below the borders and cities, as on the map. Drawn as published.
+  overlayImages.forEach((image) => {
+    if (image) overlayCtx.drawImage(image, 0, 0);
+  });
+
   await drawOverlays(overlayCtx, width, height);
   onProgress?.(45);
 
@@ -1156,7 +1186,7 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     }
     tempCtx.drawImage(canvasObj, 0, 0);
     tempCtx.drawImage(overlayCanvas, 0, 0);
-    applyTopInfoBadges(tempCtx, exportUtcLabel, layerType, exportOverlayLocale, overlayScale, fireHotspotEnabled, nightFallback);
+    applyTopInfoBadges(tempCtx, exportUtcLabel, layerType, exportOverlayLocale, overlayScale, fireHotspotEnabled, nightFallback, drawnOverlays);
     applyWatermark(tempCtx, width, height, exportOverlayLocale, overlayScale);
 
     return new Promise((resolve, reject) => {

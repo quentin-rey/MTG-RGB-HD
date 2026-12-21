@@ -1,0 +1,109 @@
+import { expect, test, type Page } from '@playwright/test';
+
+import { stubImagery, viewLink } from './wms';
+
+/**
+ * Lightning is an overlay: drawn over any base, always as a transparent PNG, and never asked for
+ * before its first image (the time dimension would answer with that first image instead).
+ * The stub answers every layer with an opaque picture, so these tests read the requests, never
+ * the pixels.
+ */
+const LIGHTNING = 'mtg_fd:li_afa';
+const VIEW = {
+  language: 'fr',
+  mapOptions: { showBorders: false, showCities: false, showFranceDepartments: false },
+};
+
+async function open(page: Page, snapshot: Record<string, unknown>) {
+  const wms = await stubImagery(page);
+  await page.goto(viewLink({ ...VIEW, ...snapshot }));
+  await expect(page.locator('.leaflet-tile-loaded').first()).toBeVisible();
+  return wms;
+}
+
+const lightningRequests = (wms: Awaited<ReturnType<typeof stubImagery>>, from = 0) => (
+  wms.requests().slice(from).filter((request) => request.layer === LIGHTNING)
+);
+
+test('the lightning box draws the layer as a transparent PNG, with its legend', async ({ page }) => {
+  const wms = await open(page, { currentTime: '2026-12-19T12:00', activeLayers: { rgb: true, vis: false, ir: false } });
+  expect(lightningRequests(wms)).toHaveLength(0);
+
+  await page.getByTitle("Ajustements d'image").click();
+  await page.getByLabel('Foudre').check();
+  await expect(page.getByTestId('overlay-legend-lightning')).toBeVisible();
+  await expect(page.locator('.overlay-lightning-layer-tiles .leaflet-tile-loaded').first()).toBeVisible();
+  const requests = lightningRequests(wms);
+  expect(requests.length).toBeGreaterThan(0);
+  expect(requests.every((request) => request.format === 'image/png'), JSON.stringify(requests)).toBe(true);
+
+  await page.getByLabel('Foudre').uncheck();
+  await expect(page.locator('.overlay-lightning-layer-tiles')).toHaveCount(0);
+});
+
+test('lightning lies over GeoColour too, and a link carries it', async ({ page }) => {
+  const wms = await open(page, { currentTime: '2026-12-19T22:00', baseProduct: 'geocolour', overlays: ['lightning'] });
+  await expect(page.locator('.overlay-lightning-layer-tiles .leaflet-tile-loaded').first()).toBeVisible();
+  await expect(page.locator('.geocolour-layer-tiles .leaflet-tile-loaded').first()).toBeVisible();
+  expect(lightningRequests(wms).length).toBeGreaterThan(0);
+
+  // This browser now remembers lightning; a link made before overlays still means none.
+  await page.goto(viewLink({ ...VIEW, currentTime: '2026-12-19T22:00', activeLayers: { rgb: true, vis: false, ir: false } }));
+  await expect(page.locator('.leaflet-tile-loaded').first()).toBeVisible();
+  await expect(page.locator('.overlay-lightning-layer-tiles')).toHaveCount(0);
+});
+
+test('before its first image, lightning is neither asked for nor offered', async ({ page }) => {
+  const wms = await open(page, { currentTime: '2025-01-01T12:00', overlays: ['lightning'], activeLayers: { rgb: true, vis: false, ir: false } });
+  await page.getByTitle("Ajustements d'image").click();
+  await expect(page.getByLabel('Foudre')).toBeDisabled();
+  await expect(page.getByText('Pas de données avant le 30/05/2025')).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('d');
+  const downloadButton = page.getByRole('button', { name: /^Télécharger/ }).last();
+  await expect(downloadButton).toBeEnabled();
+  await Promise.all([page.waitForEvent('download'), downloadButton.click()]);
+  expect(lightningRequests(wms)).toHaveLength(0);
+});
+
+// Stepping across the first image: the map shows the older time until the new one is ready, and
+// lightning must not be asked for that older time meanwhile.
+test('stepping past its first image, lightning is only asked for times that have one', async ({ page }) => {
+  const wms = await open(page, { currentTime: '2025-05-30T14:50', overlays: ['lightning'], activeLayers: { rgb: true, vis: false, ir: false } });
+  await page.getByRole('button', { name: '+10m', exact: true }).click();
+  await expect(page.locator('.overlay-lightning-layer-tiles .leaflet-tile-loaded').first()).toBeVisible();
+  const times = [...new Set(lightningRequests(wms).map((request) => request.time))];
+  expect(times).toEqual(['2025-05-30T15:00:00.000Z']);
+});
+
+test('the export and the animation fetch lightning as a transparent PNG', async ({ page }) => {
+  const wms = await open(page, {
+    currentTime: '2026-12-19T12:00',
+    overlays: ['lightning'],
+    activeLayers: { rgb: true, vis: false, ir: false },
+    playbackPreset: '3h',
+    playbackFps: 12,
+  });
+
+  await page.keyboard.press('d');
+  const downloadButton = page.getByRole('button', { name: /^Télécharger/ }).last();
+  await expect(downloadButton).toBeEnabled();
+  const beforeExport = wms.imageRequests();
+  await Promise.all([page.waitForEvent('download'), downloadButton.click()]);
+  const exported = lightningRequests(wms, beforeExport).filter((request) => request.width > 256);
+  expect(exported).toHaveLength(1);
+  expect(exported[0].format).toBe('image/png');
+  await page.keyboard.press('Escape');
+
+  const beforeAnimation = wms.imageRequests();
+  await page.getByRole('button', { name: 'Animation', exact: true }).click();
+  await page.getByRole('button', { name: /^Lire l'animation/ }).click();
+  await expect(page.getByLabel('Mettre en pause')).toBeVisible({ timeout: 30_000 });
+  const frames = wms.requests().slice(beforeAnimation).filter((request) => request.width > 256);
+  const lightningFrames = frames.filter((request) => request.layer === LIGHTNING);
+  expect(lightningFrames.length).toBeGreaterThan(1);
+  expect(lightningFrames.every((request) => request.format === 'image/png'), JSON.stringify(lightningFrames)).toBe(true);
+  // The satellite frames themselves stay compact: only the overlay is lossless.
+  expect(frames.some((request) => request.layer !== LIGHTNING && request.format === 'image/vnd.jpeg-png')).toBe(true);
+});

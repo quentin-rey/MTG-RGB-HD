@@ -5,6 +5,8 @@ export const LAYER_IR = 'mtg_fd:ir105_hrfi';
 export const LAYER_FIRETEMP = 'mtg_fd:rgb_firetemperature';
 /** Colour by day, clouds and city lights by night: one product, no blending. */
 export const LAYER_GEOCOLOUR = 'mtg_fd:rgb_geocolour';
+/** Lightning Imager, Accumulated Flash Area: flashes per 2 km pixel over 5 minutes, transparent elsewhere. */
+export const LAYER_LIGHTNING = 'mtg_fd:li_afa';
 export const IR_STYLES = [
   { id: 'mtg_fd:mtg_fd_ir105_hrfi_style_02', labelKey: 'irStyleRainbow' },
   { id: 'mtg_fd:mtg_fd_ir105_hrfi_style_01', labelKey: 'irStyleMagma' },
@@ -28,6 +30,7 @@ export const FRANCE_DEPARTMENTS_GEOJSON_URL = 'https://raw.githubusercontent.com
 export const STORAGE_KEYS = {
   activeLayers: 'mtg_active_layers',
   baseProduct: 'mtg_base_product',
+  overlays: 'mtg_overlays',
   autoReduceVisAtNight: 'mtg_auto_reduce_vis_night',
   autoUpdate: 'mtg_auto_update',
   currentTime: 'mtg_current_time',
@@ -119,6 +122,44 @@ export const DEFAULT_BASE_PRODUCT: BaseProduct = 'composite';
 /** From a share link or storage: anything unknown falls back to the composite. */
 export function sanitizeBaseProduct(input: unknown): BaseProduct {
   return BASE_PRODUCTS.find((product) => product === input) ?? DEFAULT_BASE_PRODUCT;
+}
+
+/**
+ * Layers drawn over any base, composite or product, in this order, above the fires and below the
+ * borders and cities, on the map and in the export alike. One entry per overlay: a new one needs
+ * its WMS layer, its first published time and its texts, not a new code path.
+ */
+export type OverlayId = 'lightning';
+
+export type OverlayDefinition = {
+  wmsLayer: string;
+  /**
+   * First time published. The time dimension snaps to the nearest image (`nearestValue="1"`), so
+   * a time before this one would silently show this first image: nothing is requested then.
+   */
+  archiveStart: string;
+};
+
+export const OVERLAYS: Record<OverlayId, OverlayDefinition> = {
+  lightning: { wmsLayer: LAYER_LIGHTNING, archiveStart: '2025-05-30T15:00' },
+};
+
+export const OVERLAY_IDS = Object.keys(OVERLAYS) as OverlayId[];
+
+/** From a share link or storage: unknown ids and repeats are dropped, the order is the drawing order. */
+export function sanitizeOverlays(input: unknown): OverlayId[] {
+  if (!Array.isArray(input)) return [];
+  return OVERLAY_IDS.filter((id) => input.includes(id));
+}
+
+/** `time` as the app writes it, `YYYY-MM-DDTHH:mm` (a longer ISO string works too). */
+export function isOverlayAvailableAt(id: OverlayId, time: string): boolean {
+  return time.slice(0, 16) >= OVERLAYS[id].archiveStart;
+}
+
+/** The overlays switched on that have an image at `time`: what the map and the export draw. */
+export function getDrawnOverlays(overlays: readonly OverlayId[], time: string): OverlayId[] {
+  return overlays.filter((id) => isOverlayAvailableAt(id, time));
 }
 
 /** No RGB, VIS or IR: what the renderers see while a product other than the composite is shown. */
@@ -415,8 +456,10 @@ export function getRenderedWmsLayers(params: {
     | 'isRgbBasedCloudOnlyMode' | 'cloudOnlyIrVisMaskWeight'
   >;
   fireHotspotEnabled: boolean;
+  /** Drawn overlays only (`getDrawnOverlays`): one without an image at this time is not fetched. */
+  overlays?: readonly OverlayId[];
 }): string[] {
-  const { blendState, fireHotspotEnabled } = params;
+  const { blendState, fireHotspotEnabled, overlays = [] } = params;
   const layers = new Set<string>();
 
   if (blendState.baseLayer === 'rgb') layers.add(LAYER_RGB);
@@ -436,6 +479,7 @@ export function getRenderedWmsLayers(params: {
   }
 
   if (fireHotspotEnabled) layers.add(LAYER_FIRETEMP);
+  overlays.forEach((id) => layers.add(OVERLAYS[id].wmsLayer));
 
   return [...layers];
 }
@@ -445,6 +489,11 @@ export function getRenderedWmsLayers(params: {
  * (`/geoserver/<workspace>/<layer>/ows`, much lighter than the full-workspace GetCapabilities
  * document). Returns null on any network/parse failure so callers can fall back safely.
  */
+/** `YYYY-MM-DDTHH:mm` down to the 10-minute step that contains it. */
+export function floorToTenMinutes(time: string): string {
+  return `${time.slice(0, 15)}0`;
+}
+
 async function fetchLayerLatestAvailableTime(layer: string, signal: AbortSignal): Promise<string | null> {
   try {
     const scopedBase = `${WMS_URL_DIRECT.replace(/\/ows$/, '')}/${layer.replace(':', '/')}/ows`;
@@ -518,7 +567,9 @@ export async function fetchVerifiedLatestAvailableTime(layers: string[]): Promis
     const validTimes = results.filter((value): value is string => value !== null);
     if (validTimes.length !== layers.length) return { time: fallback, verified: false };
 
-    const earliestAcrossLayers = validTimes.reduce((min, value) => (value < min ? value : min));
+    // Floored to the 10-minute grid the slider walks: the lightning layer is published every 5
+    // minutes, and on a day it lags the others its latest time can fall between two steps.
+    const earliestAcrossLayers = floorToTenMinutes(validTimes.reduce((min, value) => (value < min ? value : min)));
     const nowIso = new Date().toISOString().slice(0, 16);
     if (earliestAcrossLayers > nowIso) return { time: fallback, verified: false };
     return { time: earliestAcrossLayers, verified: true };
