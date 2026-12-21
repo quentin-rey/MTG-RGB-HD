@@ -473,6 +473,9 @@ export function TimeDock(props: TimeDockProps) {
         || targetTag === 'textarea'
         || targetTag === 'select';
       if (isEditable) return;
+      // The map focused from the keyboard pans with every arrow, as Leaflet does: left and right
+      // used to change the time there while up and down moved the map (A11Y-12).
+      if (target?.classList?.contains('leaflet-container')) return;
 
       const baseStep = event.shiftKey ? 30 : event.ctrlKey || event.metaKey ? 60 : 10;
       const delta = event.key === 'ArrowLeft' ? -baseStep : baseStep;
@@ -2631,12 +2634,14 @@ type HelpModalProps = {
   helpRef: React.RefObject<HTMLDivElement | null>;
   isOpen: boolean;
   onClose: () => void;
+  shortcutsEnabled: boolean;
+  onShortcutsEnabledChange: (value: boolean) => void;
   t: Translator;
   theme: UiTheme;
 };
 
 export function HelpModal(props: HelpModalProps) {
-  const { helpRef, isOpen, onClose, t, theme } = props;
+  const { helpRef, isOpen, onClose, shortcutsEnabled, onShortcutsEnabledChange, t, theme } = props;
   const isLight = theme === 'light';
   if (!isOpen) return null;
 
@@ -2661,6 +2666,18 @@ export function HelpModal(props: HelpModalProps) {
         </div>
 
         <div className="ui-scrollbar overflow-y-auto flex-1 min-h-0 px-6 pb-6 space-y-3 text-sm">
+          <label className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer ${themedClass(isLight, 'border-slate-200', 'border-white/10')}`}>
+            <input
+              type="checkbox"
+              checked={shortcutsEnabled}
+              onChange={(e) => onShortcutsEnabledChange(e.target.checked)}
+              className="mt-0.5 w-5 h-5 shrink-0 rounded-sm accent-blue-500"
+            />
+            <span>
+              <span className={`block font-medium ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('shortcutsEnabled')}</span>
+              <span className={`block text-xs ${themedClass(isLight, 'text-slate-500', 'text-slate-400')}`}>{t('shortcutsEnabledHint')}</span>
+            </span>
+          </label>
           {[
             {
               title: t('helpGroupTime'),
