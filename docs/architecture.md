@@ -50,6 +50,11 @@ The app is not split by "feature folders" — it's split by **concern**, with
     anything unknown is the composite, and a link without the field (made
     before products existed) shows the composite whatever the browser
     remembers.
+  - `getNightFallbackBase()` — what stands in at night (below 1.5°) for a
+    composite with RGB or VIS: GeoColour without IR, raw IR with it, since
+    selecting IR asks to see it. `computeLayerBlendState` exposes it as
+    `nightFallbackBase`; key night rules on that field, not on
+    `baseLayer === 'ir'`, which no longer means "night fallback".
   - `themedClass(isLight, lightClasses, darkClasses)` — the light/dark class
     picker used everywhere instead of inline `isLight ? '...' : '...'`
     ternaries. Use it for any new two-way theme conditional; three-way

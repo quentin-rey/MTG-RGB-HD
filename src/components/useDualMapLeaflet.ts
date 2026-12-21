@@ -250,7 +250,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     isHybridMode,
     isRgbIrMode,
     isVisIrMode,
-    shouldPreferIrBaseAtNight,
+    nightFallbackBase,
     baseLayer,
     isCloudOnlyIrMode,
     effectiveCloudOnlyIrOpacity,
@@ -272,7 +272,6 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     solarElevation,
     baseProduct,
   });
-  const isNightIrFallbackActive = shouldPreferIrBaseAtNight;
   const borderStrokeOpacity = Math.max(0, Math.min(1, mapOptions.bordersOpacity));
   const departmentsStrokeOpacity = Math.max(0, Math.min(1, mapOptions.franceDepartmentsOpacity));
 
@@ -1156,10 +1155,10 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
       // leaves it intact is `screen`: VIS is black at night, and both `luminosity` (RGB+VIS) and
       // `soft-light` (VIS alone) take that black and crush the IR base with it — RGB+VIS at night
       // measured 52/255 mean luminance against 116 for the identical IR data in every other mode
-      // (issue #71).
-      isHybridMode && baseLayer !== 'ir',
-      baseLayer === 'ir',
-      activeLayers.rgb && activeLayers.vis && !activeLayers.ir && baseLayer !== 'ir',
+      // (issue #71). A GeoColour stand-in gets no VIS at all (`isVisOverlayEnabled`).
+      isHybridMode && !nightFallbackBase,
+      nightFallbackBase === 'ir',
+      activeLayers.rgb && activeLayers.vis && !activeLayers.ir && !nightFallbackBase,
     );
     irOverlayLayerRef.current = createIrOverlayLayer(initialIsoTime, irStyle);
 
@@ -1462,7 +1461,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
       // luminosity from the VIS backdrop, so it necessarily dims as VIS does. Brightening the
       // backdrop itself here (rather than just the composite's own alpha) is what lets the
       // whole stack ramp up smoothly instead of jumping the moment baseLayer hard-switches to
-      // raw IR (see shouldPreferIrBaseAtNight) — by then cloudOnlyIrNightFloor is already 1, so
+      // raw IR (see isNightFallbackActive) — by then cloudOnlyIrNightFloor is already 1, so
       // this layer is already at full opacity and looks identical to the post-switch base layer.
       // Kept in sync with further solar-elevation-driven changes (panning) by the dedicated
       // cloud-only-IR effect below, not here — this effect only runs on mode/time/style changes.
@@ -1484,10 +1483,10 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
       // leaves it intact is `screen`: VIS is black at night, and both `luminosity` (RGB+VIS) and
       // `soft-light` (VIS alone) take that black and crush the IR base with it — RGB+VIS at night
       // measured 52/255 mean luminance against 116 for the identical IR data in every other mode
-      // (issue #71).
-      isHybridMode && baseLayer !== 'ir',
-      baseLayer === 'ir',
-      activeLayers.rgb && activeLayers.vis && !activeLayers.ir && baseLayer !== 'ir',
+      // (issue #71). A GeoColour stand-in gets no VIS at all (`isVisOverlayEnabled`).
+      isHybridMode && !nightFallbackBase,
+      nightFallbackBase === 'ir',
+      activeLayers.rgb && activeLayers.vis && !activeLayers.ir && !nightFallbackBase,
     );
     irOverlayLayerRef.current = createIrOverlayLayer(isoTime, irStyle);
 
@@ -1787,7 +1786,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     effectiveHybridVisOpacity,
     effectiveSandwichOpacity,
     getVisibleCities,
-    isNightIrFallbackActive,
+    nightFallbackBase,
     isRgbVisOnlyMode,
     rgbVisOnlyNightBrightness,
     bordersDataRef,

@@ -119,13 +119,29 @@ const blend = (activeLayers: ActiveLayers, solarElevation: number) => computeLay
 });
 
 describe('computeLayerBlendState', () => {
-  // Below 1.5° every combination with RGB or VIS shows raw IR, since those layers are black at
-  // night (#71). IR alone already is IR.
-  it.each(COMBINATIONS)('%s switches to the IR base exactly below 1.5°', (_name, layers) => {
+  // Below 1.5° every combination with RGB or VIS gets a stand-in, since those layers are black at
+  // night (#71): GeoColour without IR, raw IR with it. IR alone already is IR.
+  it.each(COMBINATIONS)('%s switches to its night stand-in exactly below 1.5°', (_name, layers) => {
     const expectedDay = layers.rgb ? 'rgb' : layers.vis ? 'vis' : 'ir';
+    const goesDark = layers.rgb || layers.vis;
+    const expectedNight = !goesDark ? 'ir' : layers.ir ? 'ir' : 'geocolour';
     expect(blend(layers, 1.5).baseLayer).toBe(expectedDay);
-    expect(blend(layers, 1.49).baseLayer).toBe('ir');
-    expect(blend(layers, 1.49).shouldPreferIrBaseAtNight).toBe(layers.rgb || layers.vis);
+    expect(blend(layers, 1.5).nightFallbackBase).toBe(null);
+    expect(blend(layers, 1.49).baseLayer).toBe(expectedNight);
+    expect(blend(layers, 1.49).isNightFallbackActive).toBe(goesDark);
+    expect(blend(layers, 1.49).nightFallbackBase).toBe(goesDark ? expectedNight : null);
+  });
+
+  // GeoColour at night is a finished picture: nothing is laid over it, and only it is fetched.
+  it.each(COMBINATIONS.filter(([, layers]) => !layers.ir))('%s at night shows GeoColour alone', (_name, layers) => {
+    for (const solarElevation of [0, -30]) {
+      const state = blend(layers, solarElevation);
+      expect(state.isVisOverlayEnabled).toBe(false);
+      expect(state.isIrOverlayEnabled).toBe(false);
+      expect(state.isCloudOnlyIrMode).toBe(false);
+      expect(getRenderedWmsLayers({ activeLayers: layers, blendState: state, fireHotspotEnabled: false }))
+        .toEqual([LAYER_GEOCOLOUR]);
+    }
   });
 
   // Recorded from the renderers as of December 2026, which both the live map and the export use.
@@ -149,13 +165,13 @@ describe('computeLayerBlendState', () => {
         "RGB @ 30° base=rgb visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
         "RGB @ 5° base=rgb visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
         "RGB @ 1.5° base=rgb visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
-        "RGB @ 1.49° base=ir visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
-        "RGB @ -10° base=ir visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "RGB @ 1.49° base=geocolour visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "RGB @ -10° base=geocolour visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
         "VIS @ 30° base=vis visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
         "VIS @ 5° base=vis visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
         "VIS @ 1.5° base=vis visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
-        "VIS @ 1.49° base=ir visOverlay=0.4 irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
-        "VIS @ -10° base=ir visOverlay=0.4 irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "VIS @ 1.49° base=geocolour visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
+        "VIS @ -10° base=geocolour visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
         "IR @ 30° base=ir visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
         "IR @ 5° base=ir visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
         "IR @ 1.5° base=ir visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
@@ -164,8 +180,8 @@ describe('computeLayerBlendState', () => {
         "RGB+VIS @ 30° base=rgb visOverlay=0.6 irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
         "RGB+VIS @ 5° base=rgb visOverlay=0.6 irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=1",
         "RGB+VIS @ 1.5° base=rgb visOverlay=0.6 irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=0.813",
-        "RGB+VIS @ 1.49° base=ir visOverlay=0.6 irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=0.812",
-        "RGB+VIS @ -10° base=ir visOverlay=0.6 irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=0.55",
+        "RGB+VIS @ 1.49° base=geocolour visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=0.812",
+        "RGB+VIS @ -10° base=geocolour visOverlay=off irOverlay=off cloudOnlyIr=off floor=0 rgbBrightness=0.55",
         "RGB+IR @ 30° base=rgb visOverlay=off irOverlay=on cloudOnlyIr=0.4 floor=0 rgbBrightness=1",
         "RGB+IR @ 5° base=rgb visOverlay=off irOverlay=on cloudOnlyIr=0.4 floor=0.222 rgbBrightness=1",
         "RGB+IR @ 1.5° base=rgb visOverlay=off irOverlay=on cloudOnlyIr=1 floor=1 rgbBrightness=1",
@@ -281,7 +297,7 @@ describe('base products', () => {
         baseProduct: 'geocolour',
       });
       expect(state.baseLayer, String(solarElevation)).toBe('geocolour');
-      expect(state.shouldPreferIrBaseAtNight).toBe(false);
+      expect(state.isNightFallbackActive).toBe(false);
       expect(state.isVisOverlayEnabled).toBe(false);
       expect(state.isIrOverlayEnabled).toBe(false);
       expect(state.isCloudOnlyIrMode).toBe(false);

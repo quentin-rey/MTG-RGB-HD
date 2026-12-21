@@ -76,6 +76,11 @@
   so only the map options remain: nothing for RGB, VIS, IR or HD acts on a
   published product.
 
+- **The night badge** under the title says which stand-in the map shows once
+  the sun is down: "Nuit : affiché en GeoColour" without IR, "Nuit : affiché en
+  IR 10.5" with it (`Map2TitleBadge`, from `nightFallbackBase`). The export
+  window's hint follows the ticked kinds, and names both when a pack mixes them.
+
 ## Mobile layout gotchas
 
 The header (`DualMapViewer.tsx`) wraps onto multiple rows below `sm:` — it

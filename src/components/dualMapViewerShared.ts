@@ -204,17 +204,18 @@ export function getAvailableExportKindsFromLayers(layers: ActiveLayers, baseProd
 
 /**
  * The kinds ticked when the export window opens. By day, every kind the layers allow. At night
- * every kind but IR is rendered as the raw IR stand-in, so a pack of all of them is the same
- * picture several times over: tick only the one the map is showing, the composite of the active
- * layers. RGB+IR has no composite kind, and its IR file is the real IR rather than a stand-in.
+ * every kind but IR is rendered as its stand-in (GeoColour or raw IR), so a pack of all of them is
+ * the same few pictures several times over: tick only the one the map is showing, the composite of
+ * the active layers. RGB+IR has no composite kind, and its IR file is the real IR rather than a
+ * stand-in.
  */
 export function getDefaultExportKinds(
   layers: ActiveLayers,
-  isNightIrFallbackActive: boolean,
+  isNightFallbackActive: boolean,
   baseProduct: BaseProduct = 'composite',
 ): ExportKind[] {
   const kinds = getAvailableExportKindsFromLayers(layers, baseProduct);
-  if (!isNightIrFallbackActive || kinds.length <= 1) return kinds;
+  if (!isNightFallbackActive || kinds.length <= 1) return kinds;
   const composite = kinds.find((kind) => {
     const kindLayers = getExportKindLayers(kind);
     return kindLayers.rgb === layers.rgb && kindLayers.vis === layers.vis && kindLayers.ir === layers.ir;
@@ -394,9 +395,9 @@ export function getLatestAvailableTime(): string {
 
 /**
  * The WMS layers actually fetched at `currentTime` for a given view — which is NOT the same set as
- * `activeLayers`, and that difference is a real bug source (issue #55). `shouldPreferIrBaseAtNight`
- * puts IR on screen as the base layer at dusk even in RGB+VIS mode where `activeLayers.ir` is
- * false; the RGB→IR night transition and the cloud-only-IR composite pull in layers the same way.
+ * `activeLayers`, and that difference is a real bug source (issue #55). `isNightFallbackActive`
+ * puts a stand-in on screen as the base layer at dusk: GeoColour in RGB+VIS mode, raw IR in
+ * VIS+IR mode, where neither is what `activeLayers` names; the RGB→IR night transition and the cloud-only-IR composite pull in layers the same way.
  * Any layer rendered but left out of the freshness check gets a timestamp nobody verified it has,
  * and GeoServer answers that with a silently-substituted neighbouring frame rather than an error
  * (see `fetchVerifiedLatestAvailableTime`), which is exactly how two layers end up showing
@@ -694,7 +695,9 @@ export type LayerBlendState = {
   isHybridMode: boolean;
   isRgbIrMode: boolean;
   isVisIrMode: boolean;
-  shouldPreferIrBaseAtNight: boolean;
+  isNightFallbackActive: boolean;
+  /** What stands in for the selected layers once the sun is down, or null when they show as chosen. */
+  nightFallbackBase: NightFallbackBase | null;
   baseLayer: 'rgb' | 'ir' | 'vis' | 'geocolour';
   isRgbBasedCloudOnlyMode: boolean;
   isCloudOnlyIrMode: boolean;
@@ -706,6 +709,19 @@ export type LayerBlendState = {
   isIrOverlayEnabled: boolean;
   currentVisOverlayOpacity: number;
 };
+
+export type NightFallbackBase = 'ir' | 'geocolour';
+
+/**
+ * What stands in at night for a layer set that goes dark, or null for one that does not (IR alone,
+ * or nothing). A set with IR keeps raw IR: the user asked to see it, and the dusk ramps of #69 are
+ * tuned to land on it. A set without IR gets GeoColour, which shows clouds and city lights at night
+ * where raw IR would put a layer on screen that nobody chose.
+ */
+export function getNightFallbackBase(layers: ActiveLayers): NightFallbackBase | null {
+  if (!layers.rgb && !layers.vis) return null;
+  return layers.ir ? 'ir' : 'geocolour';
+}
 
 /**
  * Derives every layer-blending flag/opacity from the active layers and solar elevation.
@@ -760,11 +776,16 @@ export function computeLayerBlendState(params: {
   // alone were left showing a black screen all night (issue #71). Substituting is the right call —
   // the "Nuit : affiché en IR 10.5" badge says so plainly — but it has to be applied
   // consistently, and there was no principle under which RGB+VIS qualified and RGB alone did not.
-  const shouldPreferIrBaseAtNight = (activeLayers.rgb || activeLayers.vis) && solarElevation < 1.5;
+  //
+  // What stands in depends on whether IR is selected (see `getNightFallbackBase`): GeoColour where
+  // it is not, raw IR where it is. The ramps below are tuned to land on full IR at the switch, and
+  // they only run in modes with IR, so GeoColour never meets them.
+  const isNightFallbackActive = (activeLayers.rgb || activeLayers.vis) && solarElevation < 1.5;
+  const nightFallbackBase = isNightFallbackActive ? getNightFallbackBase(activeLayers) : null;
   const baseLayer: LayerBlendState['baseLayer'] = baseProduct !== 'composite'
     ? baseProduct
-    : shouldPreferIrBaseAtNight
-    ? 'ir'
+    : nightFallbackBase
+    ? nightFallbackBase
     : activeLayers.rgb
       ? 'rgb'
       : activeLayers.vis
@@ -781,7 +802,7 @@ export function computeLayerBlendState(params: {
   // Without this floor, `computeCloudOnlyIrRgba`'s alpha follows it to 0 and the whole IR
   // layer fades out in the evening even though the sky is still full of (unlit) clouds.
   // Ramped over [1.5, 12] rather than daylightVisFactor's own [-6, 12] range so it reaches 1
-  // (fully opaque) exactly at solarElevation===1.5 — the instant `shouldPreferIrBaseAtNight`
+  // (fully opaque) exactly at solarElevation===1.5 — the instant `isNightFallbackActive`
   // hard-switches the base layer to raw, full-opacity IR. Using daylightVisFactor directly left
   // the composite only ~58% opaque right up to that switch, so the swap to the 100%-opaque raw
   // IR base was a visible pop; ramping to 1 by the same threshold makes both sides of the switch
@@ -818,7 +839,8 @@ export function computeLayerBlendState(params: {
     : 0;
   const hybridVisMaskWeight = Math.min(0.35, Math.max(0, (daylightVisFactor - 0.35) / 0.65));
   const cloudOnlyIrVisMaskWeight = isHybridMode ? hybridVisMaskWeight : isVisIrMode ? 1 : 0;
-  const isVisOverlayEnabled = activeLayers.vis && baseLayer !== 'vis';
+  // GeoColour at night is a finished picture: VIS, not yet black at the switch, would only brighten it.
+  const isVisOverlayEnabled = activeLayers.vis && baseLayer !== 'vis' && nightFallbackBase !== 'geocolour';
   const isIrOverlayEnabled = activeLayers.ir && baseLayer !== 'ir';
   const currentVisOverlayOpacity = activeLayers.rgb ? effectiveHybridVisOpacity : effectiveSandwichOpacity;
 
@@ -838,7 +860,8 @@ export function computeLayerBlendState(params: {
     isHybridMode,
     isRgbIrMode,
     isVisIrMode,
-    shouldPreferIrBaseAtNight,
+    isNightFallbackActive,
+    nightFallbackBase,
     baseLayer,
     isRgbBasedCloudOnlyMode,
     isCloudOnlyIrMode,
