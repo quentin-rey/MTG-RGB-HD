@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 
 import { centerColor, maxChannelGap } from './pixels';
-import { solidPng, STUB_COLOR, stubImagery, viewLink } from './wms';
+import { PREVIEW_SIZE, solidPng, STUB_COLOR, stubImagery, viewLink } from './wms';
 
 /**
  * Rain is the second entry of the overlay registry: the same rules as lightning (transparent PNG,
@@ -63,7 +63,7 @@ test('the export and the animation fetch rain as a transparent PNG', async ({ pa
   await expect(downloadButton).toBeEnabled();
   const beforeExport = wms.imageRequests();
   await Promise.all([page.waitForEvent('download'), downloadButton.click()]);
-  const exported = wms.requests().slice(beforeExport).filter((request) => request.layer === RAIN && request.width > 256);
+  const exported = wms.requests().slice(beforeExport).filter((request) => request.layer === RAIN && request.width > PREVIEW_SIZE);
   expect(exported).toHaveLength(1);
   expect(exported[0].format).toBe('image/png');
   await page.keyboard.press('Escape');
@@ -72,7 +72,7 @@ test('the export and the animation fetch rain as a transparent PNG', async ({ pa
   await page.getByRole('button', { name: 'Animation', exact: true }).click();
   await page.getByRole('button', { name: /^Lire l'animation/ }).click();
   await expect(page.getByLabel('Mettre en pause')).toBeVisible({ timeout: 30_000 });
-  const frames = wms.requests().slice(beforeAnimation).filter((request) => request.layer === RAIN && request.width > 256);
+  const frames = wms.requests().slice(beforeAnimation).filter((request) => request.layer === RAIN && request.width > PREVIEW_SIZE);
   expect(frames.length).toBeGreaterThan(1);
   expect(frames.every((request) => request.format === 'image/png'), JSON.stringify(frames)).toBe(true);
 });
@@ -173,7 +173,7 @@ test('the rain threshold goes to EUMETSAT as a style, on the map and in the expo
   await expect(downloadButton).toBeEnabled();
   const beforeExport = wms.imageRequests();
   await Promise.all([page.waitForEvent('download'), downloadButton.click()]);
-  const exported = wms.requests().slice(beforeExport).filter((request) => request.layer === RAIN && request.width > 256);
+  const exported = wms.requests().slice(beforeExport).filter((request) => request.layer === RAIN && request.width > PREVIEW_SIZE);
   expect(exported).toHaveLength(1);
   expect(hiddenClasses(exported[0].sld)).toEqual(['#ccffcc', '#99e699']);
   await page.keyboard.press('Escape');

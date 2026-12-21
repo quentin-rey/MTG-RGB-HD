@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { stubImagery, viewLink } from './wms';
+import { PREVIEW_SIZE, stubImagery, viewLink } from './wms';
 
 /**
  * Lightning is an overlay: drawn over any base, always as a transparent PNG, and never asked for
@@ -114,7 +114,7 @@ test('the export and the animation fetch lightning as a transparent PNG', async 
   await expect(downloadButton).toBeEnabled();
   const beforeExport = wms.imageRequests();
   await Promise.all([page.waitForEvent('download'), downloadButton.click()]);
-  const exported = lightningRequests(wms, beforeExport).filter((request) => request.width > 256);
+  const exported = lightningRequests(wms, beforeExport).filter((request) => request.width > PREVIEW_SIZE);
   expect(exported).toHaveLength(1);
   expect(exported[0].format).toBe('image/png');
   await page.keyboard.press('Escape');
@@ -123,7 +123,7 @@ test('the export and the animation fetch lightning as a transparent PNG', async 
   await page.getByRole('button', { name: 'Animation', exact: true }).click();
   await page.getByRole('button', { name: /^Lire l'animation/ }).click();
   await expect(page.getByLabel('Mettre en pause')).toBeVisible({ timeout: 30_000 });
-  const frames = wms.requests().slice(beforeAnimation).filter((request) => request.width > 256);
+  const frames = wms.requests().slice(beforeAnimation).filter((request) => request.width > PREVIEW_SIZE);
   const lightningFrames = frames.filter((request) => request.layer === LIGHTNING);
   expect(lightningFrames.length).toBeGreaterThan(1);
   expect(lightningFrames.every((request) => request.format === 'image/png'), JSON.stringify(lightningFrames)).toBe(true);

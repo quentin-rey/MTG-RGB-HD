@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 
 import { centerColor, maxChannelGap } from './pixels';
-import { stubImagery, viewLink } from './wms';
+import { PREVIEW_SIZE, stubImagery, viewLink } from './wms';
 
 const GEOCOLOUR = 'mtg_fd:rgb_geocolour';
 const IR = 'mtg_fd:ir105_hrfi';
@@ -56,7 +56,7 @@ test('at night RGB+VIS shows GeoColour, and exports it', async ({ page }) => {
   const downloadButton = page.getByRole('button', { name: /^Télécharger/ }).last();
   await expect(downloadButton).toBeEnabled();
   const [download] = await Promise.all([page.waitForEvent('download'), downloadButton.click()]);
-  const exportLayers = wms.requests().slice(mark).filter((request) => request.width > 256).map((request) => request.layer);
+  const exportLayers = wms.requests().slice(mark).filter((request) => request.width > PREVIEW_SIZE).map((request) => request.layer);
   expect(exportLayers, JSON.stringify(exportLayers)).toEqual([GEOCOLOUR]);
   const exported = await centerColor(page, await readFile(await download.path()));
   expect(maxChannelGap(screen, exported), `screen ${screen}, export ${exported}`).toBeLessThanOrEqual(3);
@@ -83,7 +83,7 @@ test('an animation across dusk switches to GeoColour after sunset', async ({ pag
   await page.getByRole('button', { name: 'Animation', exact: true }).click();
   await page.getByRole('button', { name: /^Lire l'animation/ }).click();
   await expect(page.getByLabel('Mettre en pause')).toBeVisible({ timeout: 30_000 });
-  const frames = wms.requests().slice(mark).filter((request) => request.width > 256);
+  const frames = wms.requests().slice(mark).filter((request) => request.width > PREVIEW_SIZE);
   const layers = new Set(frames.map((request) => request.layer));
   expect([...layers].sort(), JSON.stringify(frames)).toEqual([GEOCOLOUR, RGB, VIS].sort());
   expect(frames.every((request) => request.format === 'image/vnd.jpeg-png'), JSON.stringify(frames)).toBe(true);

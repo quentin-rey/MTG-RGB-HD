@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 
 import { centerColor, maxChannelGap } from './pixels';
-import { solidPng, stubImagery, viewLink } from './wms';
+import { PREVIEW_SIZE, solidPng, stubImagery, viewLink } from './wms';
 
 /**
  * Fog (Night Microphysics RGB) is a product shown alone, picked with the FOG button. It has images at
@@ -85,7 +85,7 @@ test('by day, fog stays selected and GeoColour is drawn, and fog is never asked 
   const before = wms.imageRequests();
   const [download] = await Promise.all([page.waitForEvent('download'), downloadButton.click()]);
   expect(download.suggestedFilename()).toMatch(/^FOG_/);
-  const exported = wms.requests().slice(before).filter((request) => request.width > 256);
+  const exported = wms.requests().slice(before).filter((request) => request.width > PREVIEW_SIZE);
   expect(exported.map((request) => request.layer)).toEqual([GEOCOLOUR]);
 });
 
@@ -153,7 +153,7 @@ test('an animation crossing 10:00 switches from fog to GeoColour frame by frame'
   await page.getByRole('button', { name: 'Animation', exact: true }).click();
   await page.getByRole('button', { name: /^Lire l'animation/ }).click();
   await expect(page.getByLabel('Mettre en pause')).toBeVisible({ timeout: 60_000 });
-  const frames = wms.requests().slice(mark).filter((request) => request.width > 256);
+  const frames = wms.requests().slice(mark).filter((request) => request.width > PREVIEW_SIZE);
   const fog = frames.filter((request) => request.layer === FOG);
   const geocolour = frames.filter((request) => request.layer === GEOCOLOUR);
   expect(fog.length, JSON.stringify(frames)).toBeGreaterThan(0);
