@@ -2,6 +2,7 @@ import {
   type ActiveLayers,
   type BaseProduct,
   type OverlayId,
+  type OverlayBlend,
   type HdEnhancementPreset,
   type MapOptions,
   type MapViewState,
@@ -28,6 +29,10 @@ export type ShareSnapshot = {
   overlays?: OverlayId[];
   /** Absent from links made before overlay opacities existed: each overlay at its default. */
   overlayOpacity?: Partial<Record<OverlayId, number>>;
+  /** Absent from links made before blends existed: each overlay as published. */
+  overlayBlend?: Partial<Record<OverlayId, OverlayBlend>>;
+  /** Absent from links made before the rain threshold existed: 0, every class, as they showed it. */
+  rainMinimum?: number;
   autoReduceVisAtNight: boolean;
   currentTime: string;
   fireHotspotEnabled: boolean;

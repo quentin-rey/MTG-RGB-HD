@@ -80,7 +80,18 @@ The app is not split by "feature folders" — it's split by **concern**, with
     `sanitizeOverlayOpacity` reads the per-overlay opacities from links and
     storage through `clampAdjustment('overlayOpacity')` (0.1 to 1), with the
     default for any missing value; the map's `setOpacity` and the export's
-    `globalAlpha` use the same number.
+    `globalAlpha` use the same number. `sanitizeOverlayBlend` does the same
+    for the blend (`normal` or `multiply`, `normal` when unknown): the map's
+    `mix-blend-mode` and the export's `globalCompositeOperation`.
+  - `RAIN_CLASSES`, `sanitizeRainMinimum`, `buildRainSld`,
+    `getOverlayWmsParams`: the rain threshold. The classes and colours are
+    EUMETSAT's own (`h40b` style, read with WMS GetStyles). The threshold is
+    always the start of a class (`RAIN_MINIMUM_STEPS`), 2 mm/h by default,
+    clamped by `clampAdjustment('rainMinimum')`. `buildRainSld` writes the
+    style with the classes below it transparent, sent as `sld_body` by both
+    the map and the export, so EUMETSAT draws the image and both get the
+    same pixels. A link without the field is read as 0, every class, which
+    is what it showed when it was made; storage without it gets the default.
   - `themedClass(isLight, lightClasses, darkClasses)` — the light/dark class
     picker used everywhere instead of inline `isLight ? '...' : '...'`
     ternaries. Use it for any new two-way theme conditional; three-way

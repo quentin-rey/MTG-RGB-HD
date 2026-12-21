@@ -89,9 +89,15 @@
   drawn, with one dot per overlay on (orange for fires, green for rain,
   yellow for lightning). In the panel, fires keep their thresholds; an overlay ticked
   shows its legend, redrawn from EUMETSAT's scale so the colours read the
-  same, in French and English, and an opacity slider ("Opacité (Pluie)" for
-  screen readers). Rain starts at 60 %: its palest class is opaque and would
-  hide the clouds under it. Lightning starts at 100 %. Before its first image the box is disabled and
+  same, in French and English, an opacity slider ("Opacité (Pluie)" for
+  screen readers) and a blend switch, "Normale" or "Produit" (multiply, which
+  keeps the cloud texture visible under the colours). Rain starts at 60 %: its
+  palest class is opaque and would hide the clouds under it. Lightning starts
+  at 100 %. Rain alone has a threshold slider ("Seuil"), one step per class:
+  "Tout", then "≥ 2 mm/h" and up. It starts at 2 mm/h, which hides the palest
+  class; the legend greys out the classes it hides. Lightning has none: its
+  image is coloured on the server along a continuous ramp, with no class to
+  hide. The R key resets opacity, blend and threshold with the other adjustments. Before its first image the box is disabled and
   says from when data exist. A new overlay adds a section here, not a button.
 
 - **Adjustments at night.** When GeoColour stands in (`nightFallbackBase ===

@@ -20,6 +20,10 @@ import {
   type OverlayId,
   NO_LAYERS,
   type OverlayOpacity,
+  type OverlayBlend,
+  type OverlayBlendSettings,
+  OVERLAY_BLENDS,
+  RAIN_MINIMUM_STEPS,
   ADJUSTMENT_LIMITS,
   sanitizeOverlays,
   IR_STYLES,
@@ -1125,7 +1129,7 @@ const OVERLAY_TEXT_KEYS = {
 const OVERLAY_LEGENDS: Record<OverlayId, { gradient: string; ticks: Array<{ at: number; label: string }> }> = {
   precipitation: {
     // Sampled from the legend image: eleven classes, green to blue to purple, laid out as drawn there.
-    gradient: 'linear-gradient(to right, #ccffcc 0% 3.7%, #99e599 3.7% 7.8%, #66cc66 7.8% 13.6%, #33b233 13.6% 19.3%, #3399cc 19.3% 29%, #3366ff 29% 38.7%, #0000ff 38.7% 48.1%, #6600cc 48.1% 57.8%, #9933cc 57.8% 77%, #cc0099 77% 96.3%, #7f007f 96.3% 100%)',
+    gradient: 'linear-gradient(to right, #ccffcc 0% 3.7%, #99e699 3.7% 7.8%, #66cc66 7.8% 13.6%, #33b333 13.6% 19.3%, #3399cc 19.3% 29%, #3366ff 29% 38.7%, #0000ff 38.7% 48.1%, #6600cc 48.1% 57.8%, #9933cc 57.8% 77%, #cc0099 77% 96.3%, #800080 96.3% 100%)',
     ticks: [
       { at: 0, label: '0' },
       { at: 7.4, label: '4' },
@@ -1143,6 +1147,14 @@ const OVERLAY_LEGENDS: Record<OverlayId, { gradient: string; ticks: Array<{ at: 
   },
 };
 
+/** Where each rain class after the first starts on the scale above, in %: `RAIN_MINIMUM_STEPS` from 2 on. */
+const RAIN_STEP_POSITIONS = [0, 3.7, 7.8, 13.6, 19.3, 29, 38.7, 48.1, 57.8, 77, 96.3];
+
+const OVERLAY_BLEND_TEXT_KEYS = {
+  normal: 'overlayBlendNormal',
+  multiply: 'overlayBlendMultiply',
+} as const satisfies Record<OverlayBlend, string>;
+
 function formatArchiveStart(archiveStart: string): string {
   const [year, month, day] = archiveStart.slice(0, 10).split('-');
   return `${day}/${month}/${year}`;
@@ -1152,15 +1164,35 @@ function OverlayLegend(props: {
   id: OverlayId;
   opacity: number;
   onOpacityChange: (value: number) => void;
+  blend: OverlayBlend;
+  onBlendChange: (blend: OverlayBlend) => void;
+  rainMinimum: number;
+  onRainMinimumChange: (value: number) => void;
   t: Translator;
   isLight: boolean;
 }) {
-  const { id, opacity, onOpacityChange, t, isLight } = props;
+  const { id, opacity, onOpacityChange, blend, onBlendChange, rainMinimum, onRainMinimumChange, t, isLight } = props;
   const legend = OVERLAY_LEGENDS[id];
-  const opacityLabel = `${t('overlayOpacity')} (${t(OVERLAY_TEXT_KEYS[id].label)})`;
+  const overlayName = t(OVERLAY_TEXT_KEYS[id].label);
+  const opacityLabel = `${t('overlayOpacity')} (${overlayName})`;
+  const rainStepIndex = Math.max(0, RAIN_MINIMUM_STEPS.indexOf(rainMinimum));
+  const hiddenWidth = id === 'precipitation' ? RAIN_STEP_POSITIONS[rainStepIndex] : 0;
+  const rainMinimumText = rainMinimum === 0 ? t('rainMinimumAll') : `≥ ${rainMinimum} mm/h`;
+  const mutedText = themedClass(isLight, 'text-slate-500', 'text-slate-400');
+  const valueText = `font-mono ${themedClass(isLight, 'text-slate-900', 'text-white')}`;
+  const rangeClass = `w-full h-1 rounded-lg appearance-none cursor-pointer accent-blue-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`;
   return (
     <div className="pl-6 pt-1" data-testid={`overlay-legend-${id}`}>
-      <div className="h-2 rounded-sm" style={{ background: legend.gradient }} aria-hidden="true" />
+      <div className="relative h-2 rounded-sm overflow-hidden" style={{ background: legend.gradient }} aria-hidden="true">
+        {/* The classes the threshold hides, greyed out on the scale. */}
+        {hiddenWidth > 0 && (
+          <div
+            data-testid="rain-hidden-classes"
+            className={`absolute inset-y-0 left-0 ${themedClass(isLight, 'bg-white/80', 'bg-slate-900/80')}`}
+            style={{ width: `${hiddenWidth}%` }}
+          />
+        )}
+      </div>
       <div className={`relative h-4 text-[10px] font-mono ${themedClass(isLight, 'text-slate-500', 'text-slate-400')}`}>
         {legend.ticks.map((tick) => (
           <span
@@ -1186,8 +1218,47 @@ function OverlayLegend(props: {
           step="0.05"
           value={opacity}
           onChange={(e) => onOpacityChange(parseFloat(e.target.value))}
-          className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-blue-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`}
+          className={rangeClass}
         />
+      </div>
+      {id === 'precipitation' && (
+        <div className="pt-2">
+          <div className="flex justify-between text-xs mb-1">
+            <span className={mutedText} title={t('rainMinimumHint')}>{t('rainMinimum')}</span>
+            <span className={valueText}>{rainMinimumText}</span>
+          </div>
+          <input
+            type="range"
+            aria-label={`${t('rainMinimum')} (${overlayName})`}
+            min={0}
+            max={RAIN_MINIMUM_STEPS.length - 1}
+            step="1"
+            value={rainStepIndex}
+            aria-valuetext={rainMinimumText}
+            onChange={(e) => onRainMinimumChange(RAIN_MINIMUM_STEPS[parseInt(e.target.value, 10)] ?? 0)}
+            className={rangeClass}
+          />
+        </div>
+      )}
+      <div className="pt-2 flex items-center justify-between gap-2 text-xs">
+        <span className={mutedText} title={t('overlayBlendHint')}>{t('overlayBlend')}</span>
+        <div role="group" aria-label={`${t('overlayBlend')} (${overlayName})`} className={`flex rounded-md border overflow-hidden ${themedClass(isLight, 'border-slate-300', 'border-white/10')}`}>
+          {OVERLAY_BLENDS.map((option) => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={blend === option}
+              onClick={() => onBlendChange(option)}
+              className={`px-2 py-1 transition-colors ${
+                blend === option
+                  ? 'bg-blue-500 text-white'
+                  : themedClass(isLight, 'text-slate-700 hover:bg-slate-100', 'text-slate-300 hover:bg-white/10')
+              }`}
+            >
+              {t(OVERLAY_BLEND_TEXT_KEYS[option])}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -1725,6 +1796,10 @@ type OverlaysPanelProps = {
   overlays: OverlayId[];
   overlayOpacity: OverlayOpacity;
   onOverlayOpacityChange: (id: OverlayId, value: number) => void;
+  overlayBlend: OverlayBlendSettings;
+  onOverlayBlendChange: (id: OverlayId, blend: OverlayBlend) => void;
+  rainMinimum: number;
+  onRainMinimumChange: (value: number) => void;
   t: Translator;
   theme: UiTheme;
 };
@@ -1753,6 +1828,10 @@ export function OverlaysPanel(props: OverlaysPanelProps) {
     overlays,
     overlayOpacity,
     onOverlayOpacityChange,
+    overlayBlend,
+    onOverlayBlendChange,
+    rainMinimum,
+    onRainMinimumChange,
     t,
     theme,
   } = props;
@@ -1847,6 +1926,10 @@ export function OverlaysPanel(props: OverlaysPanelProps) {
                         id={id}
                         opacity={overlayOpacity[id]}
                         onOpacityChange={(value) => onOverlayOpacityChange(id, value)}
+                        blend={overlayBlend[id]}
+                        onBlendChange={(value) => onOverlayBlendChange(id, value)}
+                        rainMinimum={rainMinimum}
+                        onRainMinimumChange={onRainMinimumChange}
                         t={t}
                         isLight={isLight}
                       />
@@ -2792,6 +2875,10 @@ type Map2ControlBarProps = {
   onOverlaysChange: (next: OverlayId[]) => void;
   overlayOpacity: OverlayOpacity;
   onOverlayOpacityChange: (id: OverlayId, value: number) => void;
+  overlayBlend: OverlayBlendSettings;
+  onOverlayBlendChange: (id: OverlayId, blend: OverlayBlend) => void;
+  rainMinimum: number;
+  onRainMinimumChange: (value: number) => void;
   onActiveLayersChange: (next: ActiveLayers) => void;
   onAutoReduceVisAtNightChange: (value: boolean) => void;
   onFireHotspotEnabledChange: (value: boolean) => void;
@@ -2865,6 +2952,10 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
     onOverlaysChange,
     overlayOpacity,
     onOverlayOpacityChange,
+    overlayBlend,
+    onOverlayBlendChange,
+    rainMinimum,
+    onRainMinimumChange,
     onActiveLayersChange,
     onAutoReduceVisAtNightChange,
     onFireHotspotEnabledChange,
@@ -3073,6 +3164,10 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
         onOverlaysChange={onOverlaysChange}
         overlayOpacity={overlayOpacity}
         onOverlayOpacityChange={onOverlayOpacityChange}
+        overlayBlend={overlayBlend}
+        onOverlayBlendChange={onOverlayBlendChange}
+        rainMinimum={rainMinimum}
+        onRainMinimumChange={onRainMinimumChange}
         t={t}
         theme={theme}
       />

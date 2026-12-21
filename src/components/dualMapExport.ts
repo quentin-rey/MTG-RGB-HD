@@ -35,6 +35,9 @@ import {
   OVERLAYS,
   type OverlayId,
   type OverlayOpacity,
+  type OverlayBlendSettings,
+  DEFAULT_RAIN_MINIMUM,
+  getOverlayWmsParams,
   WMS_URL_DIRECT,
 } from './dualMapViewerShared';
 import type { Language } from './i18n';
@@ -51,6 +54,10 @@ type DownloadSatellitePackOptions = {
   overlays?: readonly OverlayId[];
   /** Each overlay's opacity, the value the map shows it with (rule 1). Missing: its default. */
   overlayOpacity?: Partial<OverlayOpacity>;
+  /** How each overlay is laid over the imagery, as on the map (rule 1). Missing: as published. */
+  overlayBlend?: Partial<OverlayBlendSettings>;
+  /** Rain classes starting below this rate are not drawn, as on the map. Missing: the default. */
+  rainMinimum?: number;
   fireHotspotEnabled: boolean;
   fireHotspotMinBrightness: number;
   fireHotspotMinRedBlueDiff: number;
@@ -562,8 +569,10 @@ function buildWmsUrl(
   height: number,
   isoTime: string,
   format: string = LOSSLESS_SOURCE_FORMAT,
+  extraParams: Record<string, string> = {},
 ) {
-  return `${WMS_URL_DIRECT}?service=WMS&request=GetMap&layers=${encodeURIComponent(layer)}&styles=${encodeURIComponent(style)}&format=${format}&transparent=true&version=1.1.1&srs=EPSG:3857&bbox=${bbox}&width=${width}&height=${height}&time=${encodeURIComponent(isoTime)}`;
+  const extra = Object.entries(extraParams).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('');
+  return `${WMS_URL_DIRECT}?service=WMS&request=GetMap&layers=${encodeURIComponent(layer)}&styles=${encodeURIComponent(style)}&format=${format}&transparent=true&version=1.1.1&srs=EPSG:3857&bbox=${bbox}&width=${width}&height=${height}&time=${encodeURIComponent(isoTime)}${extra}`;
 }
 
 /**
@@ -678,6 +687,8 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     activeLayers,
     overlays = [],
     overlayOpacity = {},
+    overlayBlend = {},
+    rainMinimum = DEFAULT_RAIN_MINIMUM,
     fireHotspotEnabled,
     fireHotspotMinBrightness,
     fireHotspotMinRedBlueDiff,
@@ -829,7 +840,9 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     needsGeocolour ? loadImage(buildWmsUrl(LAYER_GEOCOLOUR, '', bbox, width, height, isoTime, colourSourceFormat)) : Promise.resolve(undefined),
     needsFog ? loadImage(buildWmsUrl(LAYER_FOG, '', bbox, width, height, isoTime, colourSourceFormat)) : Promise.resolve(undefined),
     Promise.all(wantedOverlays.map((id) => (
-      loadImage(buildWmsUrl(OVERLAYS[id].wmsLayer, '', bbox, width, height, isoTime)).catch(() => null)
+      loadImage(buildWmsUrl(
+        OVERLAYS[id].wmsLayer, '', bbox, width, height, isoTime, LOSSLESS_SOURCE_FORMAT, getOverlayWmsParams(id, rainMinimum),
+      )).catch(() => null)
     ))),
   ]);
   const drawnOverlays = wantedOverlays.filter((_id, index) => overlayImages[index] !== null);
@@ -1153,15 +1166,20 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     }
   };
 
+  // What goes over every kind, in the map's order: fires, then the overlays (drawn in `getBlob`,
+  // since a blend needs the imagery under it), then borders and cities.
   const overlayCanvas = document.createElement('canvas');
   overlayCanvas.width = width;
   overlayCanvas.height = height;
   const overlayCtx = overlayCanvas.getContext('2d')!;
+  const bordersCanvas = document.createElement('canvas');
+  bordersCanvas.width = width;
+  bordersCanvas.height = height;
+  const bordersCtx = bordersCanvas.getContext('2d')!;
 
-  // Fire hotspot pixels are composited into the shared overlay canvas (like borders/city
-  // labels below) so they show up on every exported kind at once, rather than being tied to
-  // a specific ExportKind — matching the live view where the hotspot layer sits on top of
-  // whichever base layer combination is active.
+  // Fire hotspot pixels are composited into the shared overlay canvas so they show up on every
+  // exported kind at once, rather than being tied to a specific ExportKind — matching the live
+  // view where the hotspot layer sits on top of whichever base layer combination is active.
   if (fireHotspotEnabled && imgFiretemp) {
     const fireTempCanvas = document.createElement('canvas');
     fireTempCanvas.width = width;
@@ -1181,16 +1199,7 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     overlayCtx.putImageData(fireHotspotImage, 0, 0);
   }
 
-  // Above the fires and below the borders and cities, as on the map, each at its map opacity.
-  overlayImages.forEach((image, index) => {
-    if (!image) return;
-    const id = wantedOverlays[index];
-    overlayCtx.globalAlpha = overlayOpacity[id] ?? OVERLAYS[id].defaultOpacity;
-    overlayCtx.drawImage(image, 0, 0);
-  });
-  overlayCtx.globalAlpha = 1;
-
-  await drawOverlays(overlayCtx, width, height);
+  await drawOverlays(bordersCtx, width, height);
   onProgress?.(45);
 
   const mimeType = imageFormat === 'jpeg' ? 'image/jpeg' : 'image/png';
@@ -1208,6 +1217,18 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     }
     tempCtx.drawImage(canvasObj, 0, 0);
     tempCtx.drawImage(overlayCanvas, 0, 0);
+    // Above the fires and below the borders and cities, as on the map, each at its map opacity
+    // and blend: `multiply` needs the imagery under it, so straight onto this picture.
+    overlayImages.forEach((image, index) => {
+      if (!image) return;
+      const id = wantedOverlays[index];
+      tempCtx.globalAlpha = overlayOpacity[id] ?? OVERLAYS[id].defaultOpacity;
+      tempCtx.globalCompositeOperation = overlayBlend[id] === 'multiply' ? 'multiply' : 'source-over';
+      tempCtx.drawImage(image, 0, 0);
+    });
+    tempCtx.globalAlpha = 1;
+    tempCtx.globalCompositeOperation = 'source-over';
+    tempCtx.drawImage(bordersCanvas, 0, 0);
     applyTopInfoBadges(tempCtx, exportUtcLabel, layerType, exportOverlayLocale, overlayScale, fireHotspotEnabled, standIn, drawnOverlays);
     applyWatermark(tempCtx, width, height, exportOverlayLocale, overlayScale);
 

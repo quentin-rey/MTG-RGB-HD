@@ -118,13 +118,20 @@ name and carries a third badge saying why ("SOLEIL AU-DESSUS DE L'HORIZON" or
 then. The animation renders the same kind, with compact sources, and switches
 frame by frame.
 
-**Overlays are drawn over every kind, at their map opacity.** Rain, then
-lightning, go into the shared overlay canvas after the fire hotspots and before
-the borders and cities, the map's order. Each is drawn with `globalAlpha` set to
-the opacity of its map layer (`overlayOpacity`, its default when missing), reset
-to 1 afterwards, and adds its name to the layer badge (`+PLUIE` / `+RAIN`,
-`+FOUDRE` / `+LIGHTNING`). Each is always fetched as a
-transparent PNG, compact sources or not. Each frame
+**Overlays are drawn over every kind, at their map opacity and blend.** Rain,
+then lightning, are drawn straight onto each kind's picture, after the fire
+hotspots (`overlayCanvas`) and before the borders and cities (`bordersCanvas`),
+the map's order. They cannot go into a shared canvas any more: `multiply` needs
+the imagery under it. Each is drawn with `globalAlpha` set to the opacity of its
+map layer (`overlayOpacity`, its default when missing) and
+`globalCompositeOperation` set to its blend (`overlayBlend`: `multiply`, or
+`source-over` for `normal`), both reset afterwards. That is the formula the
+browser applies to the map layer's `opacity` and `mix-blend-mode`, so the e2e
+test checks map and export against the same expected colour. Each overlay adds
+its name to the layer badge (`+PLUIE` / `+RAIN`, `+FOUDRE` / `+LIGHTNING`). Each
+is always fetched as a transparent PNG, compact sources or not, and with the
+same extra WMS parameters as the map (`getOverlayWmsParams`): for rain, the
+threshold style as `sld_body`, so EUMETSAT draws the same classes for both. Each frame
 decides with its own time (`getDrawnOverlays`), so an animation crossing the
 layer's first image only draws it from there. An overlay that fails to load
 costs the overlay, not the frame: the badge then leaves it out.

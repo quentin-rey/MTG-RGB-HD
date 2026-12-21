@@ -12,12 +12,19 @@ import {
   getRenderedWmsLayers,
   LAYER_GEOCOLOUR,
   LAYER_LIGHTNING,
+  LAYER_PRECIPITATION,
   NO_LAYERS,
   floorToTenMinutes,
   getDrawnOverlays,
   isOverlayAvailableAt,
   sanitizeOverlays,
   sanitizeOverlayOpacity,
+  sanitizeOverlayBlend,
+  sanitizeRainMinimum,
+  buildRainSld,
+  getOverlayWmsParams,
+  RAIN_CLASSES,
+  RAIN_MINIMUM_STEPS,
   sanitizeBaseProduct,
   getFogStandInReason,
   pickFogLatestTime,
@@ -399,6 +406,44 @@ describe('overlays', () => {
     expect(sanitizeOverlayOpacity({ precipitation: 0, lightning: 4 })).toEqual({ precipitation: 0.1, lightning: 1 });
     expect(sanitizeOverlayOpacity({ precipitation: '0.3', lightning: Number.NaN })).toEqual({ precipitation: 0.6, lightning: 1 });
     expect(sanitizeOverlayOpacity([0.2])).toEqual({ precipitation: 0.6, lightning: 1 });
+  });
+
+  it('reads an overlay blend from a link or storage', () => {
+    expect(sanitizeOverlayBlend(undefined)).toEqual({ precipitation: 'normal', lightning: 'normal' });
+    expect(sanitizeOverlayBlend({ precipitation: 'multiply' })).toEqual({ precipitation: 'multiply', lightning: 'normal' });
+    expect(sanitizeOverlayBlend({ precipitation: 'screen', lightning: 1 })).toEqual({ precipitation: 'normal', lightning: 'normal' });
+    expect(sanitizeOverlayBlend(['multiply'])).toEqual({ precipitation: 'normal', lightning: 'normal' });
+  });
+
+  // Rule 5, and a threshold always starts a class, so the panel's slider can show it.
+  it('reads the rain threshold from a link or storage', () => {
+    expect(RAIN_MINIMUM_STEPS).toEqual([0, 2, 4, 7, 10, 15, 20, 25, 30, 40, 50]);
+    expect(sanitizeRainMinimum(undefined)).toBe(2);
+    expect(sanitizeRainMinimum('4')).toBe(2);
+    expect(sanitizeRainMinimum(Number.NaN)).toBe(2);
+    expect(sanitizeRainMinimum(0)).toBe(0);
+    expect(sanitizeRainMinimum(7)).toBe(7);
+    expect(sanitizeRainMinimum(8.5)).toBe(7);
+    expect(sanitizeRainMinimum(1.9)).toBe(0);
+    expect(sanitizeRainMinimum(-3)).toBe(0);
+    expect(sanitizeRainMinimum(500)).toBe(50);
+  });
+
+  it('hides the rain classes below the threshold, and keeps EUMETSAT\'s colours for the rest', () => {
+    const opacities = (sld: string) => [...sld.matchAll(/color="(#[0-9a-f]{6})" opacity="(\d)"/g)]
+      .map(([, color, opacity]) => `${color}:${opacity}`);
+    // The first entry is the transparent floor under 0.001 mm/h, then one per class.
+    expect(opacities(buildRainSld(0))).toEqual(['#000000:0', ...RAIN_CLASSES.map((c) => `${c.color}:1`)]);
+    expect(opacities(buildRainSld(4))).toEqual([
+      '#000000:0', '#ccffcc:0', '#99e699:0', ...RAIN_CLASSES.slice(2).map((c) => `${c.color}:1`),
+    ]);
+    expect(buildRainSld(2)).toContain(`<Name>${LAYER_PRECIPITATION}</Name>`);
+    expect(buildRainSld(2)).toContain('type="intervals"');
+  });
+
+  it('sends a style only for rain', () => {
+    expect(getOverlayWmsParams('precipitation', 2)).toEqual({ sld_body: buildRainSld(2) });
+    expect(getOverlayWmsParams('lightning', 2)).toEqual({});
   });
 
   // The time dimension snaps to the nearest image: before the first one, it would show that one.

@@ -142,3 +142,113 @@ test('the rain opacity slider moves the layer, is kept, and resets with the adju
   await page.keyboard.press('r');
   await expect.poll(layerOpacity).toBeCloseTo(0.6, 2);
 });
+
+/** Which rain classes a request's style hides, by colour: the transparent floor under 0.001 aside. */
+function hiddenClasses(sld: string): string[] {
+  return [...sld.matchAll(/color="(#[0-9a-f]{6})" opacity="0"/g)].map(([, color]) => color).filter((color) => color !== '#000000');
+}
+
+test('the rain threshold goes to EUMETSAT as a style, on the map and in the export, is kept and resets', async ({ page }) => {
+  const wms = await open(page, {
+    currentTime: '2026-12-19T12:00', overlays: ['precipitation'], rainMinimum: 2, activeLayers: { rgb: true, vis: false, ir: false },
+  });
+  const rainTiles = () => wms.requests().filter((request) => request.layer === RAIN && request.width === 256);
+  await expect.poll(() => rainTiles().length).toBeGreaterThan(0);
+  expect(rainTiles().every((request) => hiddenClasses(request.sld).join() === '#ccffcc'), JSON.stringify(rainTiles()[0])).toBe(true);
+
+  await page.getByRole('button', { name: 'Calques', exact: true }).click();
+  await expect(page.getByTestId('rain-hidden-classes')).toBeVisible();
+  const before = wms.imageRequests();
+  // Third step: from 4 mm/h, the two palest classes are hidden.
+  await page.getByLabel('Seuil (Pluie)').fill('2');
+  await expect(page.getByText('≥ 4 mm/h')).toBeVisible();
+  const moved = () => wms.requests().slice(before).filter((request) => request.layer === RAIN && request.width === 256);
+  await expect.poll(() => moved().length).toBeGreaterThan(0);
+  expect(moved().every((request) => hiddenClasses(request.sld).join() === '#ccffcc,#99e699')).toBe(true);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('mtg_rain_minimum'))).toBe('4');
+
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('d');
+  const downloadButton = page.getByRole('button', { name: /^Télécharger/ }).last();
+  await expect(downloadButton).toBeEnabled();
+  const beforeExport = wms.imageRequests();
+  await Promise.all([page.waitForEvent('download'), downloadButton.click()]);
+  const exported = wms.requests().slice(beforeExport).filter((request) => request.layer === RAIN && request.width > 256);
+  expect(exported).toHaveLength(1);
+  expect(hiddenClasses(exported[0].sld)).toEqual(['#ccffcc', '#99e699']);
+  await page.keyboard.press('Escape');
+
+  // Resetting the adjustments (R) puts the default back: hide below 2 mm/h.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('r');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('mtg_rain_minimum'))).toBe('2');
+});
+
+// A link from before the threshold showed every class: whoever opens it sees what was shared.
+test('a link without a rain threshold shows every class', async ({ page }) => {
+  const wms = await open(page, { currentTime: '2026-12-19T12:00', overlays: ['precipitation'], activeLayers: { rgb: true, vis: false, ir: false } });
+  const rainTiles = () => wms.requests().filter((request) => request.layer === RAIN && request.width === 256);
+  await expect.poll(() => rainTiles().length).toBeGreaterThan(0);
+  expect(rainTiles().every((request) => request.sld !== '' && hiddenClasses(request.sld).length === 0)).toBe(true);
+  await page.getByRole('button', { name: 'Calques', exact: true }).click();
+  await expect(page.getByText('Tout', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('rain-hidden-classes')).toHaveCount(0);
+});
+
+test('rain in multiply blends the same on the map and in the export', async ({ page }) => {
+  await stubImagery(page);
+  const RAIN_COLOR: [number, number, number] = [0, 0, 255];
+  await page.route(/^https:\/\/view\.eumetsat\.int\//, async (route) => {
+    const url = new URL(route.request().url());
+    const param = (name: string) => url.searchParams.get(name) ?? url.searchParams.get(name.toUpperCase());
+    if (param('request') !== 'GetMap' || param('layers') !== RAIN) {
+      await route.fallback();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      headers: { 'access-control-allow-origin': '*' },
+      body: solidPng(Number(param('width')), Number(param('height')), RAIN_COLOR),
+    });
+  });
+  const opacity = 0.8;
+  await page.goto(viewLink({
+    ...VIEW,
+    currentTime: '2026-12-19T12:00',
+    activeLayers: { rgb: true, vis: false, ir: false },
+    rgbSaturation: 1,
+    overlays: ['precipitation'],
+    overlayOpacity: { precipitation: opacity },
+  }));
+  await expect(page.locator('.overlay-precipitation-layer-tiles .leaflet-tile-loaded').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Calques', exact: true }).click();
+  const blendGroup = page.getByRole('group', { name: 'Fusion (Pluie)' });
+  await expect(blendGroup.getByRole('button', { name: 'Normale' })).toHaveAttribute('aria-pressed', 'true');
+  await blendGroup.getByRole('button', { name: 'Produit' }).click();
+  await expect(blendGroup.getByRole('button', { name: 'Produit' })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('mtg_overlay_blend'))).toContain('"precipitation":"multiply"');
+  const layer = page.locator('.overlay-precipitation-layer-tiles');
+  expect(await layer.evaluate((element) => getComputedStyle(element).mixBlendMode)).toBe('multiply');
+  await page.keyboard.press('Escape');
+  await expect(page.getByText(/Chargement des tuiles/)).toHaveCount(0);
+  await page.waitForTimeout(600);
+  const screen = await centerColor(page, await page.locator('.leaflet-container').screenshot());
+
+  await page.keyboard.press('d');
+  const downloadButton = page.getByRole('button', { name: /^Télécharger/ }).last();
+  await expect(downloadButton).toBeEnabled();
+  const [download] = await Promise.all([page.waitForEvent('download'), downloadButton.click()]);
+  const exported = await centerColor(page, await readFile(await download.path()));
+
+  // Multiply darkens the imagery by the rain colour, then the opacity mixes that with the imagery.
+  const expected = STUB_COLOR.map((channel, index) => channel * (1 - opacity) + (channel * RAIN_COLOR[index] / 255) * opacity);
+  expect(maxChannelGap(screen, expected), `map ${screen.join(', ')}, expected ${expected.join(', ')}`).toBeLessThanOrEqual(4);
+  expect(maxChannelGap(screen, exported), `map ${screen.join(', ')}, export ${exported.join(', ')}`).toBeLessThanOrEqual(3);
+
+  // Resetting the adjustments (R) puts it back as published.
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('r');
+  await expect.poll(() => layer.evaluate((element) => getComputedStyle(element).mixBlendMode)).toBe('normal');
+});

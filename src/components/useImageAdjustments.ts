@@ -37,8 +37,9 @@ const DEFAULTS = {
   visContrast: 1.15,
 } as const;
 
-// Overlay opacities are one stored record, read by `sanitizeOverlayOpacity`, not one number each.
-const readStoredAdjustment = (name: Exclude<AdjustmentName, 'overlayOpacity'>) =>
+// The overlay settings live in DualMapViewer: opacities are one stored record, read by
+// `sanitizeOverlayOpacity`, and the rain threshold snaps to a class (`sanitizeRainMinimum`).
+const readStoredAdjustment = (name: Exclude<AdjustmentName, 'overlayOpacity' | 'rainMinimum'>) =>
   clampAdjustment(name, readStoredNumber(STORAGE_KEYS[name], DEFAULTS[name]));
 
 export function useImageAdjustments() {

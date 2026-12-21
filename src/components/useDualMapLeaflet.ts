@@ -27,6 +27,8 @@ import {
   OVERLAYS,
   type OverlayId,
   type OverlayOpacity,
+  type OverlayBlendSettings,
+  getOverlayWmsParams,
   LAYER_RGB,
   LAYER_VIS,
   WMS_URL_DIRECT,
@@ -113,6 +115,10 @@ type UseDualMapLeafletArgs = {
   overlays: readonly OverlayId[];
   /** Each overlay's opacity, the value the export draws it with too (rule 1). */
   overlayOpacity: OverlayOpacity;
+  /** How each overlay is laid over the imagery, as the export does it (rule 1). */
+  overlayBlend: OverlayBlendSettings;
+  /** Rain classes starting below this rate (mm/h) are not drawn: see `buildRainSld`. */
+  rainMinimum: number;
   fireHotspotEnabled: boolean;
   fireHotspotMinBrightness: number;
   fireHotspotMinRedBlueDiff: number;
@@ -133,6 +139,8 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     baseProduct,
     overlays,
     overlayOpacity,
+    overlayBlend,
+    rainMinimum,
     fireHotspotEnabled,
     fireHotspotMinBrightness,
     fireHotspotMinRedBlueDiff,
@@ -476,7 +484,10 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
   // Above the fire layer (340) and below the borders and cities, which live in the overlay pane.
   // Always PNG: `image/vnd.jpeg-png` can come back as an opaque JPEG, which for a layer empty
   // almost everywhere would hide the whole map.
-  const createOverlayLayer = (id: OverlayId, isoTime: string, opacity: number) => L.tileLayer.wms(WMS_URL_DIRECT, {
+  const createOverlayLayer = (id: OverlayId, isoTime: string, opacity: number, minimum: number) => L.tileLayer.wms(WMS_URL_DIRECT, {
+    // Rain's threshold style goes as a WMS parameter, so it is in every tile URL, the prewarm's
+    // included, and `setParams` changes it like the time.
+    ...getOverlayWmsParams(id, minimum),
     layers: OVERLAYS[id].wmsLayer,
     styles: '',
     format: 'image/png',
@@ -1739,8 +1750,9 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     const isoTime = new Date(displayedTime + 'Z').toISOString();
     drawnOverlays.forEach((id) => {
       if (layers.has(id)) return;
-      const layer = createOverlayLayer(id, isoTime, overlayOpacity[id]);
+      const layer = createOverlayLayer(id, isoTime, overlayOpacity[id], rainMinimum);
       layer.addTo(map2);
+      layer.getContainer()?.style.setProperty('mix-blend-mode', overlayBlend[id]);
       layers.set(id, layer);
     });
     // Keyed on the set alone: a time change moves these layers with `setParams` instead, and an
@@ -1753,6 +1765,25 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     overlayLayersRef.current.forEach((layer, id) => layer.setOpacity(overlayOpacity[id]));
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [overlayOpacityKey]);
+
+  // The blend sits on the layer's container: Leaflet panes are stacking contexts, so it mixes
+  // with the imagery and the fires under it in the tile pane, not with the borders and cities.
+  const overlayBlendKey = OVERLAY_IDS.map((id) => overlayBlend[id]).join(',');
+  useEffect(() => {
+    overlayLayersRef.current.forEach((layer, id) => {
+      layer.getContainer()?.style.setProperty('mix-blend-mode', overlayBlend[id]);
+    });
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [overlayBlendKey]);
+
+  useEffect(() => {
+    const layer = overlayLayersRef.current.get('precipitation');
+    const params = getOverlayWmsParams('precipitation', rainMinimum);
+    // A layer just built already has this style: `setParams` would fetch every tile again.
+    if (layer && (layer as any).wmsParams?.sld_body !== params.sld_body) layer.setParams(params as any);
+    // Only a change of threshold moves it. `overlayLayersRef` is a ref.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [rainMinimum]);
 
   useEffect(() => {
     const map2 = map2Instance.current;
