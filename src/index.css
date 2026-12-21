@@ -6,3 +6,46 @@
 html, body {
   overscroll-behavior: none;
 }
+
+/* Touch targets on phones (A11Y-07, WCAG 2.5.8): every control at least 24 px high below `sm`.
+   Unlayered, so these win over Tailwind's height utilities. A slider keeps its thin track: the
+   padding makes the touch area, `background-clip` keeps the colour on the track. Rows with a
+   checkbox are tapped as a whole and get 32 px. */
+@media (max-width: 639.98px) {
+  input[type="range"] {
+    height: 24px;
+    padding-block: 10px;
+    background-clip: content-box;
+  }
+  button,
+  select {
+    min-height: 24px;
+  }
+  /* WebKit draws a native select at 22 px whatever its height or padding: drawn by the page
+     instead, with its own arrow, it takes the size its classes give it. */
+  select {
+    appearance: none;
+    padding-right: 2rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%2394a3b8' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 12px;
+  }
+  label:has(> input[type="checkbox"]) {
+    min-height: 32px;
+  }
+}
+
+/* Reduced motion (A11Y-11): panels, switches and sliders change at once instead of sliding or
+   fading. Loading spinners keep turning: a still one would read as frozen. The map's own zoom and
+   fade animations are turned off where it is created (useDualMapLeaflet.ts). */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin),
+  *:not(.animate-spin)::before,
+  *:not(.animate-spin)::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -29,6 +29,9 @@ import {
   type OverlayOpacity,
   type OverlayBlendSettings,
   getOverlayWmsParams,
+  estimateCityLabelBox,
+  labelBoxesOverlap,
+  type LabelBox,
   LAYER_RGB,
   LAYER_VIS,
   WMS_URL_DIRECT,
@@ -66,6 +69,13 @@ const TILE_RETRY_DELAYS_MS = [800, 2500, 6000, 15000];
 
 /** Each delay is multiplied by a random factor in [1 - x, 1 + x]. */
 const TILE_RETRY_JITTER = 0.4;
+
+/**
+ * A canvas tile's WMS request that fails is tried once more after this long (FCT-09 in the
+ * audit). Once, not four times like an <img> tile: a canvas tile waits on all its requests, and
+ * during an outage every tile on screen would hold the loading indicator for the whole sequence.
+ */
+const CANVAS_TILE_RETRY_DELAY_MS = 2500;
 
 /**
  * Retries are dispatched a few at a time rather than all at once. A whole screen of tiles is
@@ -338,12 +348,18 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
 
     const kept: City[] = [];
     const keptPoints: L.Point[] = [];
+    const keptBoxes: LabelBox[] = [];
     for (const city of candidates) {
       if (kept.length >= hardLimit) break;
       const point = L.CRS.EPSG3857.latLngToPoint(L.latLng(city.lat, city.lng), zoom);
       if (keptPoints.some((keptPoint) => point.distanceTo(keptPoint) < minSpacingPx)) continue;
+      // Dots far enough apart can still have their names run into each other (Clermont-Ferrand
+      // into Lyon): the smaller city gives way, as above.
+      const box = estimateCityLabelBox(point.x, point.y, city.name, zoom);
+      if (keptBoxes.some((keptBox) => labelBoxesOverlap(box, keptBox))) continue;
       kept.push(city);
       keptPoints.push(point);
+      keptBoxes.push(box);
     }
     return kept;
   };
@@ -780,7 +796,8 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     const recordFailure = (e: any) => {
       if (!e?.coords) return;
       const element = e.tile as RetriableTile | undefined;
-      // Canvas tiles are not retried (below), so their first error is their last.
+      // A canvas tile retries inside its layer (`loadCanvasTileImage`) before reporting an error,
+      // so its first error is its last.
       const errors = element instanceof HTMLImageElement ? (element.__tileRetryCount ?? 0) + 1 : TILE_FAILED_AFTER_ERRORS;
       if (errors < TILE_FAILED_AFTER_ERRORS) return;
       const key = tileKey(e.coords);
@@ -795,9 +812,10 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     // (`x-rate-limit-limit: 20`, action "Delay excess requests 1000ms"), so the occasional refused
     // tile is expected rather than exceptional, and a whole screenful can be refused at once.
     //
-    // Only <img> tiles are retried. The canvas layers build their pixels from several WMS requests
-    // at once and report failure through done(error, tile); replaying that here would re-run the
-    // whole composite, and during a service-wide outage it would do so for every tile on screen.
+    // Only <img> tiles are retried here. The canvas layers build their pixels from several WMS
+    // requests at once and report failure through done(error, tile); replaying that here would
+    // re-run the whole composite. They retry each failed request once themselves, before
+    // reporting (`loadCanvasTileImage`).
     const retryTimers = new Set<number>();
     const retryFailedTile = (e: any) => {
       const element = e?.tile as RetriableTile | undefined;
@@ -899,6 +917,31 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
         image.src = EMPTY_IMAGE_DATA_URL;
       },
     };
+  };
+
+  /**
+   * One WMS request of a canvas tile, tried again once if it fails (`CANVAS_TILE_RETRY_DELAY_MS`).
+   * Only the failed request is replayed, not the tile's other ones. Each attempt, and the wait
+   * between them, registers its canceller on the tile: a tile discarded meanwhile stops there and
+   * never settles, like a cancelled `loadImageCancellable`.
+   */
+  const loadCanvasTileImage = (url: string, work: HTMLCanvasElement & CanvasTileWork): Promise<HTMLImageElement> => {
+    const addCancel = (cancel: () => void) => {
+      work.__cancelLoads = [...(work.__cancelLoads ?? []), cancel];
+    };
+    const first = loadImageCancellable(url);
+    addCancel(first.cancel);
+    return first.promise.catch((error: Error) => new Promise<HTMLImageElement>((resolve, reject) => {
+      if (work.__abandoned) return;
+      const jitter = 1 + (Math.random() * 2 - 1) * TILE_RETRY_JITTER;
+      const timer = window.setTimeout(() => {
+        if (work.__abandoned) return;
+        const second = loadImageCancellable(url);
+        addCancel(second.cancel);
+        second.promise.then(resolve, () => reject(error));
+      }, Math.round(CANVAS_TILE_RETRY_DELAY_MS * jitter));
+      addCancel(() => window.clearTimeout(timer));
+    }));
   };
 
   /**
@@ -1006,18 +1049,13 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
       const rgbMaskUrl = buildWmsTileUrl(LAYER_RGB, '', bbox, isoTime);
       const irUrl = buildWmsTileUrl(LAYER_IR, nextIrStyle, bbox, isoTime);
 
-      const visMaskLoad = useVisMask ? loadImageCancellable(visMaskUrl) : null;
-      const rgbMaskLoad = useRgbMask ? loadImageCancellable(rgbMaskUrl) : null;
-      const irLoad = loadImageCancellable(irUrl);
       const work = tile as HTMLCanvasElement & CanvasTileWork;
-      work.__cancelLoads = [visMaskLoad, rgbMaskLoad, irLoad]
-        .filter((load): load is { promise: Promise<HTMLImageElement>; cancel: () => void } => load !== null)
-        .map((load) => load.cancel);
+      work.__cancelLoads = [];
 
       void Promise.all([
-        visMaskLoad ? visMaskLoad.promise : Promise.resolve(null),
-        rgbMaskLoad ? rgbMaskLoad.promise : Promise.resolve(null),
-        irLoad.promise,
+        useVisMask ? loadCanvasTileImage(visMaskUrl, work) : Promise.resolve(null),
+        useRgbMask ? loadCanvasTileImage(rgbMaskUrl, work) : Promise.resolve(null),
+        loadCanvasTileImage(irUrl, work),
       ])
         .then(([visMaskImage, rgbMaskImage, irImage]) => {
           // Leaflet dropped this tile while its requests were in flight (zoom/pan). Everything
@@ -1140,11 +1178,10 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
 
       const fireUrl = buildWmsTileUrl(LAYER_FIRETEMP, '', bbox, isoTime);
 
-      const fireLoad = loadImageCancellable(fireUrl);
       const work = tile as HTMLCanvasElement & CanvasTileWork;
-      work.__cancelLoads = [fireLoad.cancel];
+      work.__cancelLoads = [];
 
-      void fireLoad.promise
+      void loadCanvasTileImage(fireUrl, work)
         .then((fireImage) => {
           // Discarded mid-flight by a zoom/pan — skip the pixel pass entirely.
           if (work.__abandoned) return;
@@ -1184,11 +1221,15 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     if (!map2Ref.current) return;
     if (map2Instance.current) return;
 
+    // Reduced motion (A11Y-11): zoom jumps instead of scaling, tiles appear without a fade and a
+    // pan stops where the finger lifts.
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     const map2 = L.map(map2Ref.current, {
       center: DEFAULT_MAP_CENTER,
       zoom: 6,
       zoomControl: false,
       attributionControl: false,
+      ...(reduceMotion ? { zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false, inertia: false } : {}),
     });
 
     const rememberedMapView = initialMapViewRef.current;
