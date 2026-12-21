@@ -148,6 +148,26 @@ derives `ActiveLayers`/`ExportKind` combinations via helpers from
 components and the export functions. There is no global state
 library — state lives in this one component tree and localStorage.
 
+## Service worker
+
+`src/serviceWorker.js` keeps the app on the device, so it installs and starts
+without network. The build writes it to `dist/sw.js` with the list of files to
+keep and a version drawn from their contents (`serviceWorker()` in
+`vite.config.ts`); the dev server has none.
+
+- **Never the imagery**: requests to EUMETSAT are left alone, and borders and
+  departments (2 MB) are not kept either.
+- **The page comes from the network first** (3 s, then the kept copy), so a
+  deployment shows on the next load. There is no `skipWaiting`: the previous
+  version's files go once all its tabs are closed.
+- Cache names keep their `mtg-rgb-hd-app-` prefix: every project of the same
+  github.io account shares one cache storage.
+- **Removing it** takes a deployment of a `sw.js` that deletes those caches and
+  calls `registration.unregister()`. Deleting the file alone leaves it running
+  in browsers that have it.
+- In the e2e tests it is blocked, since its requests escape `page.route`;
+  `e2e/pwa.spec.ts` turns it back on.
+
 ## Path alias
 
 `@/*` resolves to the repo root (configured in both `tsconfig.json` and

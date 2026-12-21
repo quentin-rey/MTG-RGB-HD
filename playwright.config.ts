@@ -22,6 +22,8 @@ export default defineConfig({
     baseURL: `http://localhost:${PORT}/MTG-RGB-HD/`,
     locale: 'fr-FR',
     acceptDownloads: true,
+    // Its requests would escape the tests' simulated network. e2e/pwa.spec.ts turns it back on.
+    serviceWorkers: 'block',
     trace: 'retain-on-failure',
   },
   projects: [
