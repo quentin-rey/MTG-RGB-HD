@@ -4,11 +4,8 @@ import L from 'leaflet';
 import {
   type ActiveLayers,
   type BaseProduct,
-  type LayerBlendState,
   BORDERS_DATA_URL,
   CITIES_DATA_URL,
-  computeCloudOnlyIrRgba,
-  computeFireHotspotRgba,
   computeLayerBlendState,
   decodeLineDataset,
   DEFAULT_FRANCE_BOUNDS,
@@ -17,50 +14,32 @@ import {
   DEPARTMENTS_DATA_URL,
   getSolarElevation,
   IGN_ATTRIBUTION,
-  LAYER_FIRETEMP,
-  LAYER_GEOCOLOUR,
-  LAYER_FOG,
   getDrawnBaseProduct,
   getFogStandInReason,
-  LAYER_IR,
   getDrawnOverlays,
   NATURAL_EARTH_ATTRIBUTION,
   isOverlayAvailableAt,
   OVERLAY_IDS,
-  OVERLAYS,
   type OverlayId,
   type OverlayOpacity,
   type OverlayBlendSettings,
   getOverlayWmsParams,
-  estimateCityLabelBox,
-  labelBoxesOverlap,
-  type LabelBox,
-  LAYER_RGB,
-  LAYER_VIS,
-  WMS_URL_DIRECT,
   type City,
   type IrStyle,
   type MapViewState,
   type MapOptions,
 } from './dualMapViewerShared';
-
-/**
- * A canvas layer that can say which WMS images its tile needs for a given time, so a time change
- * can fetch them ahead together with the base layer's.
- */
-type CanvasLayerWithUrls = L.GridLayer & {
-  tileUrlsAt?: (map: L.Map, coords: L.Coords, isoTime: string) => string[];
-};
-
-type CanvasTileWork = {
-  /** Set once Leaflet has discarded the tile, so async work started for it can stop early. */
-  __abandoned?: boolean;
-  /** Cancellers for the WMS requests this tile still has in flight. */
-  __cancelLoads?: Array<() => void>;
-};
-
-/** 1x1 transparent GIF — assigning it to an <img> src drops any request still pending on it. */
-const EMPTY_IMAGE_DATA_URL = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
+import { type CanvasLayerWithUrls, EMPTY_IMAGE_DATA_URL, TILE_RETRY_JITTER } from './map/canvasTiles';
+import { renderCityLabelsOnMap, selectVisibleCities } from './map/cityLabels';
+import { createCloudOnlyIrLayer } from './map/cloudOnlyLayer';
+import { createFireHotspotLayer } from './map/fireLayer';
+import {
+  createIrFallbackBaseLayer,
+  createIrOverlayLayer,
+  createOverlayLayer,
+  createSecondaryBaseLayer,
+  createVisOverlayLayer,
+} from './map/wmsLayers';
 
 /**
  * Backoff between attempts to reload a tile whose request failed, spread by TILE_RETRY_JITTER so a
@@ -69,16 +48,6 @@ const EMPTY_IMAGE_DATA_URL = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQAB
  * has no image for can't turn into an endless request loop.
  */
 const TILE_RETRY_DELAYS_MS = [800, 2500, 6000, 15000];
-
-/** Each delay is multiplied by a random factor in [1 - x, 1 + x]. */
-const TILE_RETRY_JITTER = 0.4;
-
-/**
- * A canvas tile's WMS request that fails is tried once more after this long (FCT-09 in the
- * audit). Once, not four times like an <img> tile: a canvas tile waits on all its requests, and
- * during an outage every tile on screen would hold the loading indicator for the whole sequence.
- */
-const CANVAS_TILE_RETRY_DELAY_MS = 2500;
 
 /**
  * Retries are dispatched a few at a time rather than all at once. A whole screen of tiles is
@@ -109,12 +78,6 @@ const LOADING_STUCK_TIMEOUT_MS = 12000;
  * it is a deadlock guard, not a pacing knob. Changing the time again cancels the wait outright.
  */
 const TIME_PREWARM_TIMEOUT_MS = 25000;
-
-const HTML_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (char) => HTML_ESCAPES[char]);
-}
 
 /** Per-tile retry counter, carried on the <img> element Leaflet hands back with 'tileerror'. */
 type RetriableTile = HTMLImageElement & { __tileRetryCount?: number };
@@ -320,204 +283,9 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     onMapViewChangeRef.current = onMapViewChange;
   }, [onMapViewChange]);
 
-  const getVisibleCities = (bounds: L.LatLngBounds, zoom: number): City[] => {
-    const allCities = cityFeaturesRef.current;
-    if (!allCities || zoom < 4) return [];
-
-    const paddedBounds = bounds.pad(0.2);
-    // cityDensity (user-adjustable slider, default 1) scales both knobs in the same direction:
-    // above 1, the population floor drops (more, smaller cities qualify) and the on-screen cap
-    // rises (room to actually show them); below 1, only the biggest cities pass and fewer slots
-    // are available. Dividing/multiplying by the same factor keeps the two effects proportional
-    // instead of one dominating the other.
-    const cityDensity = Math.max(0.25, Math.min(3, mapOptions.cityDensity ?? 1));
-    const baseMinPopulation = zoom >= 8 ? 25000 : zoom >= 7 ? 60000 : zoom >= 6 ? 120000 : zoom >= 5 ? 300000 : 700000;
-    const baseHardLimit = zoom >= 8 ? 250 : zoom >= 6 ? 180 : 120;
-    const minPopulation = baseMinPopulation / cityDensity;
-    const hardLimit = Math.max(1, Math.round(baseHardLimit * cityDensity));
-    // Cities near each other in real distance (e.g. the Rhine-Ruhr conurbation, or Lille/Antwerp/
-    // Lyon/Turin at a wide zoom) project to only a few screen pixels apart at low/mid zoom, so
-    // their dot+label pairs visually cram into each other with no cue that they're actually
-    // distinct, correctly-placed cities — this reads as "the layer doesn't track zoom right" even
-    // though every dot is exactly on its true coordinate. Greedily keep the highest-population
-    // candidate first and drop any lower-population one that lands within this pixel radius of an
-    // already-kept city, so nearby small towns don't visually collide with a nearby major city.
-    const minSpacingPx = 40;
-
-    // Already sorted by descending population (scripts/build-cities.ts).
-    const candidates = allCities.filter((city) => (
-      city.population >= minPopulation && paddedBounds.contains(L.latLng(city.lat, city.lng))
-    ));
-
-    const kept: City[] = [];
-    const keptPoints: L.Point[] = [];
-    const keptBoxes: LabelBox[] = [];
-    for (const city of candidates) {
-      if (kept.length >= hardLimit) break;
-      const point = L.CRS.EPSG3857.latLngToPoint(L.latLng(city.lat, city.lng), zoom);
-      if (keptPoints.some((keptPoint) => point.distanceTo(keptPoint) < minSpacingPx)) continue;
-      // Dots far enough apart can still have their names run into each other (Clermont-Ferrand
-      // into Lyon): the smaller city gives way, as above.
-      const box = estimateCityLabelBox(point.x, point.y, city.name, zoom);
-      if (keptBoxes.some((keptBox) => labelBoxesOverlap(box, keptBox))) continue;
-      kept.push(city);
-      keptPoints.push(point);
-      keptBoxes.push(box);
-    }
-    return kept;
-  };
-
-  const buildCityLabelIcon = (zoom: number, text: string): L.DivIcon => {
-    const sizeClass = zoom >= 8 ? 'city-label-lg' : zoom >= 6 ? 'city-label-md' : 'city-label-sm';
-    return L.divIcon({
-      className: `city-label ${sizeClass}`,
-      // The name is escaped because Leaflet assigns `html` through innerHTML, and the names come
-      // from a third-party dataset fetched at runtime: one `<img onerror=...>` in it would run in
-      // this page. A place name has no business containing markup.
-      html: `<span class="city-dot"></span><span class="city-label-text">${escapeHtml(text)}</span>`,
-      iconSize: undefined,
-      iconAnchor: [0, 0],
-    });
-  };
-
-  const renderCityLabelsOnMap = (map: L.Map, layer: L.LayerGroup) => {
-    const zoom = map.getZoom();
-    const bounds = map.getBounds();
-    const visibleCities = getVisibleCities(bounds, zoom);
-
-    layer.clearLayers();
-    visibleCities.forEach((city) => {
-      layer.addLayer(
-        L.marker([city.lat, city.lng], {
-          icon: buildCityLabelIcon(zoom, city.name),
-          interactive: false,
-          keyboard: false,
-          zIndexOffset: 1000,
-        }),
-      );
-    });
-  };
-
-  const createSecondaryBaseLayer = (
-    base: LayerBlendState['baseLayer'],
-    isoTime: string,
-    nextIrStyle: IrStyle,
-  ) => {
-    // Every mode showing a raw IR base at night renders it identically — it is the same data, so
-    // it should look the same. VIS+IR used to get its own brightened class, to match the
-    // brightness of the cloud-only composite it stands in for. It matched the *average* and blew
-    // out the highlights doing it: 23% of the scene clipped to pure white against 0.7% for the
-    // very same imagery in RGB+VIS+IR or standalone IR, which destroys exactly the cold-cloud-top
-    // detail IR is read for (issue #71).
-    // A standalone product gets no filter class: it is shown as published.
-    const className = base === 'rgb'
-      ? 'rgb-layer-tiles'
-      : base === 'ir'
-        ? 'ir-base-layer-tiles'
-        : base === 'geocolour'
-          ? 'geocolour-layer-tiles'
-          : base === 'fog'
-            ? 'fog-layer-tiles'
-            : 'vis-layer-tiles';
-    const layer = base === 'rgb'
-      ? LAYER_RGB
-      : base === 'ir'
-        ? LAYER_IR
-        : base === 'geocolour'
-          ? LAYER_GEOCOLOUR
-          : base === 'fog'
-            ? LAYER_FOG
-            : LAYER_VIS;
-    return L.tileLayer.wms(WMS_URL_DIRECT, {
-      layers: layer,
-      styles: base === 'ir' ? nextIrStyle : '',
-      format: 'image/png',
-      transparent: true,
-      attribution: '© EUMETSAT',
-      time: isoTime,
-      keepBuffer: 2,
-      updateWhenIdle: true,
-      className,
-      zIndex: 200,
-    } as any);
-  };
-
-  const createVisOverlayLayer = (
-    isoTime: string,
-    isHybridVariant: boolean,
-    isVisOnIrVariant: boolean,
-    isRgbVisOnlyVariant: boolean,
-  ) => {
-    const visOverlayClass = isHybridVariant
-      ? 'vis-overlay-layer-tiles-hybrid'
-      : isVisOnIrVariant
-        ? 'vis-overlay-layer-tiles-on-ir'
-        : isRgbVisOnlyVariant
-          ? 'vis-overlay-layer-tiles-rgb-hd'
-          : 'vis-overlay-layer-tiles';
-
-    return L.tileLayer.wms(WMS_URL_DIRECT, {
-      layers: LAYER_VIS,
-      format: 'image/png',
-      transparent: true,
-      time: isoTime,
-      keepBuffer: 2,
-      updateWhenIdle: true,
-      className: `${visOverlayClass} transition-opacity duration-500 ease-in-out`,
-      opacity: 0,
-      zIndex: 290,
-    } as any);
-  };
-
-  const createIrOverlayLayer = (isoTime: string, nextIrStyle: IrStyle) => {
-    return L.tileLayer.wms(WMS_URL_DIRECT, {
-      layers: LAYER_IR,
-      styles: nextIrStyle,
-      format: 'image/png',
-      transparent: true,
-      time: isoTime,
-      keepBuffer: 2,
-      updateWhenIdle: true,
-      className: 'ir-overlay-layer-tiles transition-opacity duration-500 ease-in-out',
-      opacity: 0,
-      zIndex: 330,
-    } as any);
-  };
-
-  const createIrFallbackBaseLayer = (isoTime: string, nextIrStyle: IrStyle) => {
-    return L.tileLayer.wms(WMS_URL_DIRECT, {
-      layers: LAYER_IR,
-      styles: nextIrStyle,
-      format: 'image/png',
-      transparent: true,
-      attribution: '© EUMETSAT',
-      time: isoTime,
-      keepBuffer: 2,
-      updateWhenIdle: true,
-      className: 'ir-fallback-base-layer-tiles',
-      zIndex: 220,
-      opacity: 0,
-    } as any);
-  };
-
-  // Above the fire layer (340) and below the borders and cities, which live in the overlay pane.
-  // Always PNG: `image/vnd.jpeg-png` can come back as an opaque JPEG, which for a layer empty
-  // almost everywhere would hide the whole map.
-  const createOverlayLayer = (id: OverlayId, isoTime: string, opacity: number, minimum: number) => L.tileLayer.wms(WMS_URL_DIRECT, {
-    // Rain's threshold style goes as a WMS parameter, so it is in every tile URL, the prewarm's
-    // included, and `setParams` changes it like the time.
-    ...getOverlayWmsParams(id, minimum),
-    layers: OVERLAYS[id].wmsLayer,
-    styles: '',
-    format: 'image/png',
-    transparent: true,
-    time: isoTime,
-    keepBuffer: 2,
-    updateWhenIdle: true,
-    className: `overlay-layer-tiles overlay-${id}-layer-tiles`,
-    zIndex: 350 + OVERLAY_IDS.indexOf(id),
-    opacity,
-  } as any);
+  const getVisibleCities = (bounds: L.LatLngBounds, zoom: number): City[] => (
+    selectVisibleCities(cityFeaturesRef.current, mapOptions.cityDensity, bounds, zoom)
+  );
 
   // An overlay with no image at `time` is never asked for it: the overlay effect below removes it
   // in the same commit, but the time switch runs first.
@@ -879,345 +647,6 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
       updateImageryAvailability();
       maybeFinishLoading();
     };
-  };
-
-  /** The EPSG:3857 box of a 256 px tile, as the canvas layers ask the WMS for it. */
-  const tileBbox = (map: L.Map, coords: L.Coords) => {
-    const nwPoint = L.point(coords.x * 256, coords.y * 256);
-    const sePoint = nwPoint.add([256, 256]);
-    const nw3857 = L.CRS.EPSG3857.project(map.unproject(nwPoint, coords.z));
-    const se3857 = L.CRS.EPSG3857.project(map.unproject(sePoint, coords.z));
-    return `${nw3857.x},${se3857.y},${se3857.x},${nw3857.y}`;
-  };
-
-  const buildWmsTileUrl = (layer: string, style: string, bbox: string, isoTime: string) => {
-    return `${WMS_URL_DIRECT}?service=WMS&request=GetMap&layers=${encodeURIComponent(layer)}&styles=${encodeURIComponent(style)}&format=image/png&transparent=true&version=1.1.1&srs=EPSG:3857&bbox=${bbox}&width=256&height=256&time=${encodeURIComponent(isoTime)}`;
-  };
-
-
-  /**
-   * `loadImage` plus a way to call the request off. Needed by the two canvas GridLayers below:
-   * their `createTile` kicks off WMS requests and a full 256x256 pixel pass, and zooming makes
-   * Leaflet discard those tiles mid-flight (`GridLayer._abortLoading`) — a canvas tile has no
-   * `complete` property, so *every* in-flight one is dropped. Nothing cancelled the work, so the
-   * requests ran to completion and the pixels were computed for tiles that were already gone.
-   * Assigning an empty image to `src` is how Leaflet's own `TileLayer._removeTile` drops a
-   * pending request; the handlers are cleared first so the cancellation can't resolve or reject.
-   */
-  const loadImageCancellable = (url: string) => {
-    const image = new Image();
-    image.crossOrigin = 'Anonymous';
-    const promise = new Promise<HTMLImageElement>((resolve, reject) => {
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error(`Failed to load tile: ${url}`));
-    });
-    image.src = url;
-    return {
-      promise,
-      cancel: () => {
-        image.onload = null;
-        image.onerror = null;
-        image.src = EMPTY_IMAGE_DATA_URL;
-      },
-    };
-  };
-
-  /**
-   * One WMS request of a canvas tile, tried again once if it fails (`CANVAS_TILE_RETRY_DELAY_MS`).
-   * Only the failed request is replayed, not the tile's other ones. Each attempt, and the wait
-   * between them, registers its canceller on the tile: a tile discarded meanwhile stops there and
-   * never settles, like a cancelled `loadImageCancellable`.
-   */
-  const loadCanvasTileImage = (url: string, work: HTMLCanvasElement & CanvasTileWork): Promise<HTMLImageElement> => {
-    const addCancel = (cancel: () => void) => {
-      work.__cancelLoads = [...(work.__cancelLoads ?? []), cancel];
-    };
-    const first = loadImageCancellable(url);
-    addCancel(first.cancel);
-    return first.promise.catch((error: Error) => new Promise<HTMLImageElement>((resolve, reject) => {
-      if (work.__abandoned) return;
-      const jitter = 1 + (Math.random() * 2 - 1) * TILE_RETRY_JITTER;
-      const timer = window.setTimeout(() => {
-        if (work.__abandoned) return;
-        const second = loadImageCancellable(url);
-        addCancel(second.cancel);
-        second.promise.then(resolve, () => reject(error));
-      }, Math.round(CANVAS_TILE_RETRY_DELAY_MS * jitter));
-      addCancel(() => window.clearTimeout(timer));
-    }));
-  };
-
-  /**
-   * Marks a discarded canvas tile so its in-flight work stops: cancels the requests it still has
-   * outstanding, and flags the element so the `.then()` bails before the pixel pass. Bound to both
-   * 'tileabort' (zoom dropping a stale level) and 'tileunload' (ordinary pruning). For a tile that
-   * already finished, both are no-ops — the promise has resolved and there is nothing left to cut.
-   */
-  const markCanvasTileAbandoned = (event: any) => {
-    const element = event?.tile as (HTMLCanvasElement & CanvasTileWork) | undefined;
-    if (!element) return;
-    element.__abandoned = true;
-    element.__cancelLoads?.forEach((cancel) => cancel());
-    element.__cancelLoads = [];
-  };
-
-  const createCloudOnlyIrLayer = (
-    isoTime: string,
-    nextIrStyle: IrStyle,
-    visMaskWeight: number,
-    useRgbMaskInCloudDetection: boolean,
-    nightFloor: number,
-  ) => {
-    const HYBRID_TILE_CACHE_LIMIT = 320;
-
-    const touchCacheKey = (key: string) => {
-      const idx = hybridTileCacheOrderRef.current.indexOf(key);
-      if (idx >= 0) {
-        hybridTileCacheOrderRef.current.splice(idx, 1);
-      }
-      hybridTileCacheOrderRef.current.push(key);
-    };
-
-    const setCachedTile = (key: string, canvas: HTMLCanvasElement) => {
-      hybridTileCacheRef.current.set(key, canvas);
-      touchCacheKey(key);
-
-      while (hybridTileCacheOrderRef.current.length > HYBRID_TILE_CACHE_LIMIT) {
-        const oldest = hybridTileCacheOrderRef.current.shift();
-        if (!oldest) break;
-        hybridTileCacheRef.current.delete(oldest);
-      }
-    };
-
-    const layer = L.gridLayer({
-      tileSize: 256,
-      opacity: 1,
-      zIndex: 330,
-      className: 'ir-cloud-only-layer-tiles',
-    } as any);
-    layer.on('tileabort', markCanvasTileAbandoned);
-    layer.on('tileunload', markCanvasTileAbandoned);
-
-    const normalizedVisWeight = Math.max(0, Math.min(1, visMaskWeight));
-    const useVisMask = normalizedVisWeight > 0.01;
-    const useRgbMask = useRgbMaskInCloudDetection;
-    (layer as CanvasLayerWithUrls).tileUrlsAt = (map, coords, time) => {
-      const bbox = tileBbox(map, coords);
-      return [
-        useVisMask ? buildWmsTileUrl(LAYER_VIS, '', bbox, time) : null,
-        useRgbMask ? buildWmsTileUrl(LAYER_RGB, '', bbox, time) : null,
-        buildWmsTileUrl(LAYER_IR, nextIrStyle, bbox, time),
-      ].filter((url): url is string => url !== null);
-    };
-
-    (layer as any).createTile = (coords: L.Coords, done: (error: Error | null, tile: HTMLCanvasElement) => void) => {
-      const tile = document.createElement('canvas');
-      tile.width = 256;
-      tile.height = 256;
-
-      // Rounded to 10 buckets instead of 100: the mask weight drifts continuously with solar
-      // elevation while panning, so a finer cache key would mint a near-duplicate entry for
-      // almost every pan tick and starve the LRU cache of real hits. A 0.1 step is visually
-      // indistinguishable in this blend but cuts key churn ~10x.
-      const normalizedNightFloor = Math.max(0, Math.min(1, nightFloor));
-      const cacheWeightBucket = (Math.round(normalizedVisWeight * 10) / 10).toFixed(1);
-      const cacheNightFloorBucket = (Math.round(normalizedNightFloor * 10) / 10).toFixed(1);
-      const cacheKey = `${isoTime}|${nextIrStyle}|w${cacheWeightBucket}|n${cacheNightFloorBucket}|${coords.z}|${coords.x}|${coords.y}`;
-      const cachedTile = hybridTileCacheRef.current.get(cacheKey);
-      if (cachedTile) {
-        const tileCtx = tile.getContext('2d')!;
-        tileCtx.drawImage(cachedTile, 0, 0);
-        touchCacheKey(cacheKey);
-        // Leaflet's GridLayer._addTile calls createTile(coords, done) and only registers
-        // this._tiles[key] *after* createTile returns. Calling done() synchronously here (i.e.
-        // before this function returns) makes _tileReady() run while that bookkeeping doesn't
-        // exist yet, so it silently bails out (`if (!this._tiles[key]) return;`) — the tile div
-        // is still appended to the DOM, but never gets marked loaded/active or faded to visible,
-        // so it stays invisible until something else (e.g. a zoom change) forces Leaflet to
-        // rebuild its tile grid. Deferring done() by a microtask lets createTile return first, so
-        // _addTile's registration always happens before _tileReady runs.
-        Promise.resolve().then(() => done(null, tile));
-        return tile;
-      }
-
-      const map = map2Instance.current;
-      if (!map) {
-        done(null, tile);
-        return tile;
-      }
-
-      const bbox = tileBbox(map, coords);
-
-      const visMaskUrl = buildWmsTileUrl(LAYER_VIS, '', bbox, isoTime);
-      const rgbMaskUrl = buildWmsTileUrl(LAYER_RGB, '', bbox, isoTime);
-      const irUrl = buildWmsTileUrl(LAYER_IR, nextIrStyle, bbox, isoTime);
-
-      const work = tile as HTMLCanvasElement & CanvasTileWork;
-      work.__cancelLoads = [];
-
-      void Promise.all([
-        useVisMask ? loadCanvasTileImage(visMaskUrl, work) : Promise.resolve(null),
-        useRgbMask ? loadCanvasTileImage(rgbMaskUrl, work) : Promise.resolve(null),
-        loadCanvasTileImage(irUrl, work),
-      ])
-        .then(([visMaskImage, rgbMaskImage, irImage]) => {
-          // Leaflet dropped this tile while its requests were in flight (zoom/pan). Everything
-          // below is pure waste for a tile that will never be shown.
-          if (work.__abandoned) return;
-          work.__cancelLoads = [];
-          let visMaskData: Uint8ClampedArray | null = null;
-          let rgbMaskData: Uint8ClampedArray | null = null;
-
-          if (visMaskImage) {
-            const visMaskCanvas = document.createElement('canvas');
-            visMaskCanvas.width = 256;
-            visMaskCanvas.height = 256;
-            const visMaskCtx = visMaskCanvas.getContext('2d')!;
-            visMaskCtx.drawImage(visMaskImage, 0, 0);
-            visMaskData = visMaskCtx.getImageData(0, 0, 256, 256).data;
-          }
-
-          if (rgbMaskImage) {
-            const rgbMaskCanvas = document.createElement('canvas');
-            rgbMaskCanvas.width = 256;
-            rgbMaskCanvas.height = 256;
-            const rgbMaskCtx = rgbMaskCanvas.getContext('2d')!;
-            rgbMaskCtx.drawImage(rgbMaskImage, 0, 0);
-            rgbMaskData = rgbMaskCtx.getImageData(0, 0, 256, 256).data;
-          }
-
-          const irCanvas = document.createElement('canvas');
-          irCanvas.width = 256;
-          irCanvas.height = 256;
-          const irCtx = irCanvas.getContext('2d')!;
-          irCtx.drawImage(irImage, 0, 0);
-          const irData = irCtx.getImageData(0, 0, 256, 256).data;
-
-          const outCtx = tile.getContext('2d')!;
-          const outImage = outCtx.createImageData(256, 256);
-          outImage.data.set(computeCloudOnlyIrRgba(visMaskData, rgbMaskData, irData, { visMaskWeight: normalizedVisWeight, nightFloor: normalizedNightFloor }));
-          outCtx.putImageData(outImage, 0, 0);
-
-          const cacheCanvas = document.createElement('canvas');
-          cacheCanvas.width = 256;
-          cacheCanvas.height = 256;
-          const cacheCtx = cacheCanvas.getContext('2d')!;
-          cacheCtx.drawImage(tile, 0, 0);
-          setCachedTile(cacheKey, cacheCanvas);
-
-          done(null, tile);
-        })
-        .catch((error: Error) => {
-          done(error, tile);
-        });
-
-      return tile;
-    };
-
-    return layer;
-  };
-
-  const createFireHotspotLayer = (isoTime: string, thresholds: FireHotspotThresholds) => {
-    const FIRE_HOTSPOT_TILE_CACHE_LIMIT = 320;
-
-    const touchCacheKey = (key: string) => {
-      const idx = fireHotspotTileCacheOrderRef.current.indexOf(key);
-      if (idx >= 0) {
-        fireHotspotTileCacheOrderRef.current.splice(idx, 1);
-      }
-      fireHotspotTileCacheOrderRef.current.push(key);
-    };
-
-    const setCachedTile = (key: string, canvas: HTMLCanvasElement) => {
-      fireHotspotTileCacheRef.current.set(key, canvas);
-      touchCacheKey(key);
-
-      while (fireHotspotTileCacheOrderRef.current.length > FIRE_HOTSPOT_TILE_CACHE_LIMIT) {
-        const oldest = fireHotspotTileCacheOrderRef.current.shift();
-        if (!oldest) break;
-        fireHotspotTileCacheRef.current.delete(oldest);
-      }
-    };
-
-    const layer = L.gridLayer({
-      tileSize: 256,
-      opacity: 1,
-      zIndex: 340,
-      className: 'fire-hotspot-layer-tiles',
-    } as any);
-    layer.on('tileabort', markCanvasTileAbandoned);
-    layer.on('tileunload', markCanvasTileAbandoned);
-    (layer as CanvasLayerWithUrls).tileUrlsAt = (map, coords, time) => [buildWmsTileUrl(LAYER_FIRETEMP, '', tileBbox(map, coords), time)];
-
-    (layer as any).createTile = (coords: L.Coords, done: (error: Error | null, tile: HTMLCanvasElement) => void) => {
-      const tile = document.createElement('canvas');
-      tile.width = 256;
-      tile.height = 256;
-
-      const cacheKey = `${isoTime}|${thresholds.minRedBlueDiff}|${thresholds.minBrightness}|${coords.z}|${coords.x}|${coords.y}`;
-      const cachedTile = fireHotspotTileCacheRef.current.get(cacheKey);
-      if (cachedTile) {
-        const tileCtx = tile.getContext('2d')!;
-        tileCtx.drawImage(cachedTile, 0, 0);
-        touchCacheKey(cacheKey);
-        // See the identical comment in createCloudOnlyIrLayer above: calling done() synchronously
-        // here — before this function returns — runs into a Leaflet GridLayer bug where
-        // _tileReady() fires before _addTile() has registered this._tiles[key], so it silently
-        // bails out and the tile never fades to visible. This was the exact cause of "toggle the
-        // fire layer off then on again and it stays blank until you zoom" — the first activation
-        // always goes through the async network-fetch path below (done() fires naturally on a
-        // later tick), but re-enabling hits already-cached tiles and took this synchronous path.
-        Promise.resolve().then(() => done(null, tile));
-        return tile;
-      }
-
-      const map = map2Instance.current;
-      if (!map) {
-        done(null, tile);
-        return tile;
-      }
-
-      const bbox = tileBbox(map, coords);
-
-      const fireUrl = buildWmsTileUrl(LAYER_FIRETEMP, '', bbox, isoTime);
-
-      const work = tile as HTMLCanvasElement & CanvasTileWork;
-      work.__cancelLoads = [];
-
-      void loadCanvasTileImage(fireUrl, work)
-        .then((fireImage) => {
-          // Discarded mid-flight by a zoom/pan — skip the pixel pass entirely.
-          if (work.__abandoned) return;
-          work.__cancelLoads = [];
-          const fireCanvas = document.createElement('canvas');
-          fireCanvas.width = 256;
-          fireCanvas.height = 256;
-          const fireCtx = fireCanvas.getContext('2d')!;
-          fireCtx.drawImage(fireImage, 0, 0);
-          const fireData = fireCtx.getImageData(0, 0, 256, 256).data;
-
-          const outCtx = tile.getContext('2d')!;
-          const outImage = outCtx.createImageData(256, 256);
-          outImage.data.set(computeFireHotspotRgba(fireData, thresholds));
-          outCtx.putImageData(outImage, 0, 0);
-
-          const cacheCanvas = document.createElement('canvas');
-          cacheCanvas.width = 256;
-          cacheCanvas.height = 256;
-          const cacheCtx = cacheCanvas.getContext('2d')!;
-          cacheCtx.drawImage(tile, 0, 0);
-          setCachedTile(cacheKey, cacheCanvas);
-
-          done(null, tile);
-        })
-        .catch((error: Error) => {
-          done(error, tile);
-        });
-
-      return tile;
-    };
-
-    return layer;
   };
 
   useEffect(() => {
@@ -1716,7 +1145,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     if (irCloudOnlyLayerRef.current && map2.hasLayer(irCloudOnlyLayerRef.current)) {
       irCloudOnlyLayerRef.current.remove();
     }
-    irCloudOnlyLayerRef.current = createCloudOnlyIrLayer(isoTime, irStyle, cloudOnlyIrVisMaskWeight, !isVisIrMode, cloudOnlyIrNightFloor);
+    irCloudOnlyLayerRef.current = createCloudOnlyIrLayer(map2Instance, hybridTileCacheRef, hybridTileCacheOrderRef, isoTime, irStyle, cloudOnlyIrVisMaskWeight, !isVisIrMode, cloudOnlyIrNightFloor);
     const unbindHybridLoading = bindLayerLoading(irCloudOnlyLayerRef.current);
     irCloudOnlyLayerRef.current.addTo(map2);
     irCloudOnlyLayerRef.current.setOpacity(effectiveCloudOnlyIrOpacity);
@@ -1765,7 +1194,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     if (fireHotspotLayerRef.current && map2.hasLayer(fireHotspotLayerRef.current)) {
       fireHotspotLayerRef.current.remove();
     }
-    fireHotspotLayerRef.current = createFireHotspotLayer(isoTime, debouncedFireHotspotThresholds);
+    fireHotspotLayerRef.current = createFireHotspotLayer(map2Instance, fireHotspotTileCacheRef, fireHotspotTileCacheOrderRef, isoTime, debouncedFireHotspotThresholds);
     fireHotspotLayerRef.current.addTo(map2);
     fireHotspotLayerRef.current.setOpacity(fireHotspotOpacity);
     // `fireHotspotOpacity` is applied by the opacity-sync effect below, which lists it. Adding it
@@ -1933,7 +1362,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
       const layer = map2CitiesRef.current;
       if (!layer || !mapOptions.showCities) return;
       await cityLoadPromiseRef.current;
-      renderCityLabelsOnMap(map2, layer);
+      renderCityLabelsOnMap(map2, layer, getVisibleCities(map2.getBounds(), map2.getZoom()));
     };
     if (mapOptions.showCities) void refreshCityLabels();
 
