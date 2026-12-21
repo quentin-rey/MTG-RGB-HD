@@ -8,7 +8,7 @@
   `wmsUrl.ts`, shared with the map),
   `exportOverlay.ts` (badges and watermark), `hdEnhancement.ts`,
   `encodeGif.ts` and `encodeWebm.ts`. Loaded on demand, as its own chunk
-  (`loadExport` in `DualMapViewer.tsx`), and fetched ahead once the map has
+  (`loadExport.ts`), and fetched ahead once the map has
   drawn: import only types from it, and take the error messages from
   `exportErrors.ts`, or it goes back into the main bundle. A canvas-based
   export pipeline,
@@ -49,7 +49,7 @@
   WMS coverage) would let the previous frame's pixels show through at the
   edges instead of a clean opaque background. It throws `'webm-unsupported'`
   if the browser has no WebM `MediaRecorder` support at all (some Safari
-  versions) — `DualMapViewer.tsx`'s `exportWebm` catches that specific
+  versions) — `usePlayback.ts`'s `downloadPlaybackAnimation` catches that specific
   message to show a dedicated "not supported" alert instead of the generic
   export-failed one.
   The RGB+VIS ("hd" kind, badge/filename now say "RGB+VIS" without "HD" unless
@@ -111,7 +111,7 @@ Anything that would end a running animation goes through `requestPlaybackExit`
 — the time slider, the date field, the arrow keys, "Dernier"/`L`, and turning
 auto-update back on. A guard that only covered pans and zooms made the rule
 impossible to remember. Window key listeners (the shortcuts in
-`DualMapViewer.tsx`, the arrows in `TimeDock`) read their actions from a
+`useGlobalShortcuts.ts`, the arrows in `TimeDock`) read their actions from a
 latest-ref at keypress time: a listener that captured a callback from before
 the animation started is how the first arrow press used to slip past the guard.
 

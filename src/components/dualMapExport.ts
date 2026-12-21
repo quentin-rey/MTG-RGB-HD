@@ -15,5 +15,7 @@ export {
   downloadSatellitePack,
   generateExportPreviews,
   renderAnimationFrameBlobs,
+  type ExportSource,
+  type RenderSettings,
   type StillImageFormat,
 } from './export/renderFrames';

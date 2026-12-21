@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 
 import { PREVIEW_SIZE, stubImagery, viewLink } from './wms';
@@ -65,3 +66,38 @@ test('replaying a closed animation renders nothing again', async ({ page }) => {
   await expect(frames(page)).toBeVisible();
   expect(rendered()).toBe(before);
 });
+
+// `F` changes the layer set, which drops the frames: the shortcut is locked like its button.
+test('the one-letter shortcuts leave a running animation alone', async ({ page }) => {
+  const { play } = await startAnimation(page);
+  await play();
+  await expect(frames(page)).toBeVisible({ timeout: 30_000 });
+
+  await page.keyboard.press('f');
+  await expect(page.getByRole('status').first()).not.toBeEmpty();
+  await expect(frames(page)).toBeVisible();
+});
+
+for (const { format, magic } of [
+  { format: 'GIF', magic: Buffer.from('GIF89a') },
+  { format: 'WEBM', magic: Buffer.from([0x1a, 0x45, 0xdf, 0xa3]) },
+]) {
+  test(`the animation on screen is saved as ${format} without rendering it again`, async ({ page, browserName }) => {
+    test.skip(format === 'WEBM' && browserName === 'webkit', 'Safari may not record WebM: the app then says so');
+    const { stub, play } = await startAnimation(page);
+    await play();
+    await expect(frames(page)).toBeVisible({ timeout: 30_000 });
+    const before = stub.requests().filter(({ width }) => width > PREVIEW_SIZE).length;
+
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: `Télécharger cette animation ${format}` }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe(
+      `MTG_ANIMATION_RGB_TRUE_COLOR_960px_2026-12-19_09-00_to_2026-12-19_12-00.${format.toLowerCase()}`,
+    );
+    const file = await readFile(await download.path());
+    expect(file.subarray(0, magic.length).equals(magic)).toBe(true);
+    expect(stub.requests().filter(({ width }) => width > PREVIEW_SIZE).length).toBe(before);
+  });
+}

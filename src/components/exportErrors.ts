@@ -9,3 +9,8 @@ export const WMS_CORS_BLOCKED = 'wms-cors-blocked';
 export const WMS_TIME_UNAVAILABLE = 'wms-time-unavailable';
 /** The user stopped the sequence being prepared. */
 export const RENDER_CANCELLED = 'render-cancelled';
+
+/** The imagery is reachable but the browser refuses to let the page read its pixels, because the
+ *  WMS server stopped sending its CORS header. Nothing the user can act on — so say that, rather
+ *  than sending them to check a connection that is working fine. */
+export const isWmsCorsBlocked = (error: unknown) => error instanceof Error && error.message === WMS_CORS_BLOCKED;

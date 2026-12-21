@@ -92,6 +92,20 @@ export type DownloadSatellitePackOptions = {
   onProgress?: (progress: number) => void;
 };
 
+/**
+ * Everything an export draws from, whatever it exports. All of it required: the options above
+ * have defaults for the script, but the app must pass what its map shows (rule 1).
+ */
+export type ExportSource = Required<
+  Omit<DownloadSatellitePackOptions, 'requestedKinds' | 'currentTime' | 'maxDimension' | 'imageFormat' | 'onProgress'>
+>;
+
+/** The part of it that is settings: the rest is the live map and its data. */
+export type RenderSettings = Omit<
+  ExportSource,
+  'map' | 'mapContainer' | 'bordersData' | 'departmentsData' | 'cityLoadPromise' | 'getVisibleCities'
+>;
+
 type RenderSatelliteFramesOptions = Omit<DownloadSatellitePackOptions, 'currentTime'> & {
   currentTime: string;
   maxDimension?: number;

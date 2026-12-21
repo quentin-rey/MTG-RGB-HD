@@ -61,7 +61,7 @@
     normally prone to.
   - **`ExportModal`**'s per-kind thumbnails are `object URL`s from
     `generateExportPreviews` (real blobs, not `<canvas>` elements left in the
-    DOM), owned by `DualMapViewer.tsx`'s `previewImages` state. They're
+    DOM), owned by `useExportModal.ts`'s `previewImages` state. They're
     regenerated (and the previous batch revoked via `URL.revokeObjectURL`)
     every time the modal opens (`openExportModal` → `loadDownloadPreviews`),
     and revoked again on close (`closeExportModal`) — don't add a preview
@@ -123,7 +123,7 @@ above: at 96 vw it spans the corner where Leaflet puts the EUMETSAT
 attribution (17 px high), and would cover its top. An e2e test checks it at
 375 px, with the actions shown and hidden.
 
-The header (`DualMapViewer.tsx`) wraps onto multiple rows below `sm:` — it
+The header (`panels/AppHeader.tsx`) wraps onto multiple rows below `sm:` — it
 relies on `flex-wrap` at both the outer header row and the inner button-group
 level, with the button group forced to `w-full` on mobile so its own
 `flex-wrap` has a width to wrap against. Don't reintroduce `shrink-0` alone on
