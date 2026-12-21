@@ -13,6 +13,10 @@
   and their labels). Tile counting, retries and the loading indicator stay in
   the hook. Canvas tiles and the export share `buildWmsUrl` (`wmsUrl.ts`).
 
+  Leaflet measures its container when the map is created, so `main.tsx` waits
+  for the stylesheet before rendering: WebKit can run the app first, and the
+  map then kept a height of 0 (missing tiles, no borders in the export).
+
   Overlay data is loaded **on first activation only** (`bordersDataRef`,
   `departmentsDataRef`, `cityLoadPromiseRef`, all promises so an export can
   await them); all three used to load at startup, 25 MB per visit with every
