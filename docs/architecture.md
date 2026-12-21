@@ -32,7 +32,7 @@ The app is not split by "feature folders" — it's split by **concern**, with
   - `getHdEnhancementProfile()` / `HD_ENHANCEMENT_PROFILES` — the
     sharpen/contrast/saturation multipliers per HD-enhancement preset, used by
     both the live CSS-filter preview (`DualMapViewer.tsx`) and the actual
-    canvas enhancement algorithm (`dualMapExport.ts`).
+    canvas enhancement algorithm (`export/hdEnhancement.ts`).
   - `computeLayerFilterValues()` — RGB saturation and brightness and the VIS
     values blended over RGB, with their ceilings, for the map and the export.
     `isHdEnhancementActive()` says where HD enhancement applies (RGB+VIS only)
