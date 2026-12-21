@@ -147,7 +147,7 @@
   `minPopulation`/`hardLimit` per zoom, re-check crowded regions (Benelux/
   Rhineland, Po valley) still look decluttered rather than re-introducing the
   same clutter at a different city count. Separately: the `.city-label` CSS
-  rule (`DualMapViewer.tsx`) must **not** set its own `position`. Leaflet's
+  rule (`tileStyles.ts`) must **not** set its own `position`. Leaflet's
   own `.leaflet-marker-icon` rule already sets `position: absolute` on this
   element, which is what makes every city marker sit purely on its
   `transform: translate3d(...)` (i.e. its true lat/lng) regardless of DOM

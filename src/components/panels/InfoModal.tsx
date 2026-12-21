@@ -69,6 +69,8 @@ export function InfoModal(props: InfoModalProps) {
               <li>{t('infoFeatureMemory')}</li>
               <li>{t('infoFeatureShare')}</li>
               <li>{t('infoFeatureGif')}</li>
+              <li>{t('infoFeatureOverlays')}</li>
+              <li>{t('infoFeatureInstall')}</li>
               <li>{t('infoFeatureShortcuts')}</li>
             </ul>
           </section>
@@ -89,8 +91,24 @@ export function InfoModal(props: InfoModalProps) {
                 <div>{t('infoLayerIrDesc')}</div>
               </article>
               <article className={`rounded-md border p-2 ${themedClass(isLight, 'border-slate-200 bg-white/70', 'border-white/10 bg-black/20')}`}>
+                <div className={`font-semibold mb-1 ${themedClass(isLight, 'text-slate-900', 'text-slate-100')}`}>GeoColour</div>
+                <div>{t('infoLayerGeocolourDesc')}</div>
+              </article>
+              <article className={`rounded-md border p-2 ${themedClass(isLight, 'border-slate-200 bg-white/70', 'border-white/10 bg-black/20')}`}>
+                <div className={`font-semibold mb-1 ${themedClass(isLight, 'text-slate-900', 'text-slate-100')}`}>{t('layerFog')}</div>
+                <div>{t('infoLayerFogDesc')}</div>
+              </article>
+              <article className={`rounded-md border p-2 ${themedClass(isLight, 'border-slate-200 bg-white/70', 'border-white/10 bg-black/20')}`}>
                 <div className={`font-semibold mb-1 ${themedClass(isLight, 'text-slate-900', 'text-slate-100')}`}>Fire Temperature RGB</div>
                 <div>{t('infoLayerFireDesc')}</div>
+              </article>
+              <article className={`rounded-md border p-2 ${themedClass(isLight, 'border-slate-200 bg-white/70', 'border-white/10 bg-black/20')}`}>
+                <div className={`font-semibold mb-1 ${themedClass(isLight, 'text-slate-900', 'text-slate-100')}`}>{t('overlayPrecipitation')}</div>
+                <div>{t('infoLayerRainDesc')}</div>
+              </article>
+              <article className={`rounded-md border p-2 ${themedClass(isLight, 'border-slate-200 bg-white/70', 'border-white/10 bg-black/20')}`}>
+                <div className={`font-semibold mb-1 ${themedClass(isLight, 'text-slate-900', 'text-slate-100')}`}>{t('overlayLightning')}</div>
+                <div>{t('infoLayerLightningDesc')}</div>
               </article>
             </div>
           </section>
