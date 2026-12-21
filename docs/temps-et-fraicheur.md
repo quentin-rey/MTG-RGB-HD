@@ -89,7 +89,12 @@ file settings, theme, language) can be serialized into a URL query param
 shared link reproduces the exact same view. Independently, most settings
 auto-persist to `localStorage` (see `STORAGE_KEYS` in
 `dualMapViewerShared.ts`) so a revisit without a share link restores the last
-session. The header's share button shows a transient green checkmark
+session. Language and theme are the reader's, not the sender's: a link's
+language and theme only apply to a visitor who never picked one, and are not
+saved. Both are saved when the visitor picks them (`chooseLanguage`,
+`chooseThemeMode`) and on every visit without a link, so a visitor who kept
+the defaults still has them stored when a link in another language comes.
+A visit opened from a link never writes them. The header's share button shows a transient green checkmark
 (`justCopiedShareLink` state in `DualMapViewer.tsx`, ~1.6s) after a
 successful copy — that's separate from the toast (`shareToastMessage` from
 `useShareLink.ts`, ~2.2s), which also fires on the `Shift+S` keyboard

@@ -42,6 +42,40 @@ test('a share link restores its time and layers', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'RGB', exact: true })).toHaveAttribute('aria-pressed', 'false');
 });
 
+// A link carries the sender's language and theme. A visitor who has theirs keeps them, and a first
+// visitor sees the link's without having them saved (UX-08 in the audit).
+test('a share link neither imposes nor saves its language and theme', async ({ page }) => {
+  await stubImagery(page);
+  const link = viewLink({ currentTime: '2026-12-19T15:30', activeLayers: { rgb: true, vis: false, ir: false }, language: 'en', themeMode: 'light' });
+
+  await page.goto(link);
+  await expect(page.getByRole('button', { name: 'Overlays', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => [localStorage.getItem('mtg_language'), localStorage.getItem('mtg_theme_mode')])).toEqual([null, null]);
+
+  // A visit without a link saves the defaults, even untouched: a later link in English leaves them.
+  await page.goto('./');
+  await expect(page.getByRole('button', { name: 'Calques', exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => [localStorage.getItem('mtg_language'), localStorage.getItem('mtg_theme_mode')])).toEqual(['"fr"', '"auto"']);
+  await page.goto(link);
+  await expect(page.getByRole('button', { name: 'Calques', exact: true })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+  await expect(page.getByRole('button', { name: 'Clair', exact: true })).toHaveAttribute('aria-pressed', 'false');
+
+  await page.evaluate(() => {
+    localStorage.setItem('mtg_language', '"fr"');
+    localStorage.setItem('mtg_theme_mode', '"dark"');
+  });
+  await page.goto(link);
+  await expect(page.getByRole('button', { name: 'Calques', exact: true })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+  await expect(page.getByRole('button', { name: 'Sombre', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => [localStorage.getItem('mtg_language'), localStorage.getItem('mtg_theme_mode')])).toEqual(['"fr"', '"dark"']);
+
+  // Picking one saves it.
+  await page.getByRole('button', { name: 'EN', exact: true }).first().click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('mtg_language'))).toBe('"en"');
+});
+
 test('a damaged share link still opens the app', async ({ page }) => {
   const problems = await watchPage(page);
   await stubImagery(page);
