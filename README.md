@@ -173,6 +173,9 @@ npm run clean
 
 # Regenerate the bundled city labels (public/data/cities.json)
 npm run data:cities
+
+# Regenerate the bundled borders and departments (public/data/borders.json, departments.json)
+npm run data:geo
 ```
 
 Open [http://localhost:3000/MTG-RGB-HD/](http://localhost:3000/MTG-RGB-HD/) in
@@ -321,11 +324,17 @@ For technical documentation, see:
 
 **Map Layers:**
 
-- Country borders: [geo-countries](https://github.com/datasets/geo-countries)
-  (datasets/geo-countries)
-- France departments:
-  [france-geojson](https://github.com/gregoiredavid/france-geojson)
-  (Grégoire David)
+- Borders and coastline: [Natural Earth](https://www.naturalearthdata.com/)
+  1:10m (public domain) via
+  [natural-earth-vector](https://github.com/nvkelso/natural-earth-vector),
+  simplified and bundled in `public/data/borders.json` by
+  [scripts/build-geo.ts](scripts/build-geo.ts)
+- France departments: [IGN ADMIN EXPRESS](https://geoservices.ign.fr/adminexpress)
+  COG CARTO PE, 2026 edition,
+  [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/),
+  bundled in `public/data/departments.json` by the same script
+- Each source is credited in the map's attribution while its layer is shown,
+  and in the export's watermark when it is drawn
 - City labels: [Natural Earth](https://www.naturalearthdata.com/) via
   [natural-earth-vector](https://github.com/nvkelso/natural-earth-vector),
   trimmed and bundled in `public/data/cities.json` by

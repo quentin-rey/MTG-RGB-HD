@@ -13,7 +13,8 @@
     "test:e2e": "npm run build && playwright test",
     "export:composite": "tsx scripts/export-composite.ts",
     "lint:fix": "oxlint --fix",
-    "data:cities": "tsx scripts/build-cities.ts"
+    "data:cities": "tsx scripts/build-cities.ts",
+    "data:geo": "tsx scripts/build-geo.ts"
   },
   "dependencies": {
     "express": "^5.3.0",

@@ -22,7 +22,7 @@ const CONTENT_SECURITY_POLICY = [
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://view.eumetsat.int",
-  "connect-src 'self' https://view.eumetsat.int https://raw.githubusercontent.com",
+  "connect-src 'self' https://view.eumetsat.int",
   "media-src 'self' blob:",
   "worker-src 'self' blob:",
   "object-src 'none'",

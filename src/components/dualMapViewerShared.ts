@@ -23,13 +23,69 @@ export const DEFAULT_FRANCE_BOUNDS: [[number, number], [number, number]] = [
 /**
  * Overlay datasets. Each is fetched only once its overlay is first switched on — all three used
  * to load at startup whatever the settings, 25 MB on every visit with every overlay off by
- * default. The remote two are pinned to a commit: a moving `master` could change or vanish under
- * the app, and what is drawn on the map should not depend on it. The cities ship with the app as
- * a trimmed copy of Natural Earth (see scripts/build-cities.ts): 216 KB instead of 19.4 MB.
+ * default. All three ship with the app, trimmed to what the map draws:
+ * - cities: Natural Earth populated places, 216 KB instead of 19.4 MB (scripts/build-cities.ts);
+ * - borders: Natural Earth land boundaries and coastline, within MTG's disk, 1.5 MB (0.6 MB
+ *   compressed) instead of 14.6 MB of country polygons from a third-party repository;
+ * - departments: IGN ADMIN EXPRESS, 0.5 MB (0.2 MB compressed) instead of 3.4 MB from a repository
+ *   without a licence (scripts/build-geo.ts for both).
  */
 export const CITIES_DATA_URL = `${import.meta.env.BASE_URL}data/cities.json`;
-export const COUNTRY_BORDERS_GEOJSON_URL = 'https://raw.githubusercontent.com/datasets/geo-countries/185beb1137f6e9f5d916c91916f0159c20fbab30/data/countries.geojson';
-export const FRANCE_DEPARTMENTS_GEOJSON_URL = 'https://raw.githubusercontent.com/gregoiredavid/france-geojson/5d34ee6d0140c29f785fdb047d9329f1aab58833/departements.geojson';
+export const BORDERS_DATA_URL = `${import.meta.env.BASE_URL}data/borders.json`;
+export const DEPARTMENTS_DATA_URL = `${import.meta.env.BASE_URL}data/departments.json`;
+
+/**
+ * Credits shown in the map's attribution while each overlay is on, and named in the export's
+ * watermark when it is drawn. Natural Earth is public domain and asks for no credit, but naming
+ * the source costs nothing; the Licence Ouverte asks for the producer and the edition. On the map
+ * the IGN credit is kept short, with the dataset in its link: the long form wrapped the credit
+ * onto a second line on a phone, under the time dock.
+ */
+export const NATURAL_EARTH_ATTRIBUTION = '<a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a>';
+export const IGN_ATTRIBUTION = '<a href="https://geoservices.ign.fr/adminexpress" target="_blank" rel="noopener" title="IGN ADMIN EXPRESS COG CARTO PE, édition 2026">© IGN 2026</a>';
+
+/**
+ * The export's watermark, with the sources of the borders, departments and cities it drew after
+ * EUMETSAT's: the IGN's licence asks for the credit wherever its data is shown.
+ */
+export function getWatermarkText(base: string, overlaySources: readonly string[]) {
+  const separator = base.lastIndexOf(' | ');
+  if (overlaySources.length === 0 || separator === -1) return base;
+  const sources = base.slice(0, separator).replace(/^Source:/, 'Sources:');
+  return `${[sources, ...overlaySources].join(' · ')}${base.slice(separator)}`;
+}
+
+/**
+ * `public/data/borders.json` and `departments.json`: each line is `[x0, y0, dx1, dy1, ...]`,
+ * integers in units of 1 / `scale` degree, the first point absolute and the next ones as
+ * differences from the one before (see scripts/build-geo.ts).
+ */
+export type LineDataset = { scale: number; lines: number[][] };
+
+/**
+ * One feature holding every line, so Leaflet draws the whole layer as a single SVG path instead
+ * of thousands of them. Throws on anything that is not a line dataset.
+ */
+export function decodeLineDataset(data: unknown): GeoJSON.FeatureCollection<GeoJSON.MultiLineString> {
+  const { scale, lines } = (data ?? {}) as Partial<LineDataset>;
+  if (typeof scale !== 'number' || !(scale > 0) || !Array.isArray(lines)) throw new Error('Not a line dataset');
+  const coordinates = lines.map((line) => {
+    if (!Array.isArray(line) || line.length < 4 || line.length % 2 !== 0) throw new Error('Not a line dataset');
+    const points: GeoJSON.Position[] = [];
+    let x = 0;
+    let y = 0;
+    for (let index = 0; index < line.length; index += 2) {
+      x += line[index];
+      y += line[index + 1];
+      points.push([x / scale, y / scale]);
+    }
+    return points;
+  });
+  return {
+    type: 'FeatureCollection',
+    features: [{ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates } }],
+  };
+}
 export const STORAGE_KEYS = {
   activeLayers: 'mtg_active_layers',
   baseProduct: 'mtg_base_product',
