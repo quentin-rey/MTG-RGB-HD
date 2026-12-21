@@ -76,6 +76,12 @@
   so only the map options remain: nothing for RGB, VIS, IR or HD acts on a
   published product.
 
+- **Overlays** (lightning) are switched in the map layers of `AdjustmentsPanel`,
+  with borders and cities, not by a button: a fourth button beside 🔥 does not
+  fit the 375 px bar. Ticked, an overlay shows its legend there, redrawn from
+  EUMETSAT's scale so the colours read the same, in French and English. Before
+  its first image the box is disabled and says from when data exist.
+
 - **The night badge** under the title says which stand-in the map shows once
   the sun is down: "Nuit : affiché en GeoColour" without IR, "Nuit : affiché en
   IR 10.5" with it (`Map2TitleBadge`, from `nightFallbackBase`). The export

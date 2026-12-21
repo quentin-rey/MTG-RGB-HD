@@ -32,6 +32,11 @@ Two properties of that probe are load-bearing, both learned from issue #55:
   neighbouring frame instead of erroring — that silent substitution *is* the
   RGB/VIS desync. Keep the last known-good value and wait for the next probe.
 
+The verified time is floored to the 10-minute grid (`floorToTenMinutes`):
+lightning is published every 5 minutes, and on a day it lags the other layers
+its latest time could fall between two slider steps. One 5-minute lightning
+slot is shown per 10-minute step, the one at the step's own time.
+
 Monotonicity is scoped to a stable layer set: bringing a laggier layer into
 view may legitimately move the verified latest backwards, so the first probe
 after a layer-set change may lower it, while noise within one set may not.
