@@ -23,7 +23,13 @@
   each at its own opacity (built with it, then `setOpacity` when its slider
   moves, without rebuilding the layer), from z-index 350 in registry order, so rain areas sit under lightning, all
   above the fire layer (340) and below the borders and cities in the overlay
-  pane, the order the export draws them in. Always `image/png`:
+  pane, the order the export draws them in. Each layer's blend
+  (`overlayBlend`) is the `mix-blend-mode` of its container: Leaflet panes
+  are stacking contexts, so it mixes with the imagery and the fires in the
+  tile pane, never with the borders and cities. Rain also carries its
+  threshold style as a WMS parameter (`sld_body`, from `buildRainSld`): it is
+  in every tile URL, and a new threshold is one `setParams`, skipped when the
+  layer was just built with it. Always `image/png`:
   `image/vnd.jpeg-png` can come back as an opaque JPEG, which for a layer
   empty almost everywhere would hide the map. They are built when switched on
   and then moved with `setParams` by the time effect, with the other WMS

@@ -35,6 +35,8 @@ export const STORAGE_KEYS = {
   baseProduct: 'mtg_base_product',
   overlays: 'mtg_overlays',
   overlayOpacity: 'mtg_overlay_opacity',
+  overlayBlend: 'mtg_overlay_blend',
+  rainMinimum: 'mtg_rain_minimum',
   autoReduceVisAtNight: 'mtg_auto_reduce_vis_night',
   autoUpdate: 'mtg_auto_update',
   currentTime: 'mtg_current_time',
@@ -221,6 +223,78 @@ export function sanitizeOverlayOpacity(input: unknown): OverlayOpacity {
   })) as OverlayOpacity;
 }
 
+/**
+ * How an overlay is laid over the imagery: as published, or multiplied, which keeps the cloud
+ * texture visible under the colours. The map sets it as `mix-blend-mode`, the export as
+ * `globalCompositeOperation`: both name it the same.
+ */
+export type OverlayBlend = 'normal' | 'multiply';
+export const OVERLAY_BLENDS: readonly OverlayBlend[] = ['normal', 'multiply'];
+export type OverlayBlendSettings = Record<OverlayId, OverlayBlend>;
+
+/** From a share link or storage: anything but a known blend is `normal`. */
+export function sanitizeOverlayBlend(input: unknown): OverlayBlendSettings {
+  const values = (input && typeof input === 'object' ? input : {}) as Partial<Record<OverlayId, unknown>>;
+  return Object.fromEntries(OVERLAY_IDS.map((id) => [
+    id,
+    OVERLAY_BLENDS.find((blend) => blend === values[id]) ?? 'normal',
+  ])) as OverlayBlendSettings;
+}
+
+/**
+ * Rain classes as EUMETSAT's `h40b` style draws them (WMS GetStyles): rates in mm/h from `from`
+ * up to `to`, and the colour of each. Below 0.001 nothing is drawn.
+ */
+export const RAIN_CLASSES: ReadonlyArray<{ from: number; to: number; color: string }> = [
+  { from: 0.001, to: 2, color: '#ccffcc' },
+  { from: 2, to: 4, color: '#99e699' },
+  { from: 4, to: 7, color: '#66cc66' },
+  { from: 7, to: 10, color: '#33b333' },
+  { from: 10, to: 15, color: '#3399cc' },
+  { from: 15, to: 20, color: '#3366ff' },
+  { from: 20, to: 25, color: '#0000ff' },
+  { from: 25, to: 30, color: '#6600cc' },
+  { from: 30, to: 40, color: '#9933cc' },
+  { from: 40, to: 50, color: '#cc0099' },
+  { from: 50, to: 999999, color: '#800080' },
+];
+/** The rain rates the threshold can be set to: 0 shows every class, otherwise a class's start. */
+export const RAIN_MINIMUM_STEPS: readonly number[] = [0, ...RAIN_CLASSES.slice(1).map((rainClass) => rainClass.from)];
+/** Hides the palest class, 0 to 2 mm/h, which covered the clouds over wide areas. */
+export const DEFAULT_RAIN_MINIMUM = 2;
+
+/**
+ * The rain threshold from a share link or storage: clamped (rule 5), then down to the step at or
+ * below it, so it always starts a class. The default where it is missing or not a number.
+ */
+export function sanitizeRainMinimum(input: unknown): number {
+  if (typeof input !== 'number' || !Number.isFinite(input)) return DEFAULT_RAIN_MINIMUM;
+  const value = clampAdjustment('rainMinimum', input);
+  return [...RAIN_MINIMUM_STEPS].reverse().find((step) => step <= value) ?? 0;
+}
+
+/**
+ * The style for rain at a threshold: EUMETSAT's own colours, with every class that starts below
+ * the threshold transparent. Sent as `SLD_BODY`, so the server draws it and the map and the export
+ * get the very same image (rule 1). Checked on the server: the remaining classes come back pixel
+ * for pixel as with the default style, at the same speed.
+ */
+export function buildRainSld(minimum: number): string {
+  const entries = RAIN_CLASSES.map((rainClass) => (
+    `<ColorMapEntry color="${rainClass.color}" opacity="${rainClass.from < minimum ? 0 : 1}" quantity="${rainClass.to}"/>`
+  )).join('');
+  return '<StyledLayerDescriptor version="1.0.0" xmlns="http://www.opengis.net/sld"><NamedLayer>'
+    + `<Name>${LAYER_PRECIPITATION}</Name><UserStyle><FeatureTypeStyle><Rule><RasterSymbolizer>`
+    + '<ColorMap type="intervals"><ColorMapEntry color="#000000" opacity="0" quantity="0.001"/>'
+    + entries
+    + '</ColorMap></RasterSymbolizer></Rule></FeatureTypeStyle></UserStyle></NamedLayer></StyledLayerDescriptor>';
+}
+
+/** Extra WMS parameters for an overlay: rain's threshold style, nothing for the others. */
+export function getOverlayWmsParams(id: OverlayId, rainMinimum: number): Record<string, string> {
+  return id === 'precipitation' ? { sld_body: buildRainSld(rainMinimum) } : {};
+}
+
 /** `time` as the app writes it, `YYYY-MM-DDTHH:mm` (a longer ISO string works too). */
 export function isOverlayAvailableAt(id: OverlayId, time: string): boolean {
   return time.slice(0, 16) >= OVERLAYS[id].archiveStart;
@@ -256,6 +330,7 @@ export const ADJUSTMENT_LIMITS = {
   fireHotspotMinRedBlueDiff: [0, 255],
   fireHotspotOpacity: [0.1, 1],
   overlayOpacity: [0.1, 1],
+  rainMinimum: [0, 50],
   hdEnhanceHighlightProtection: [0, 1],
   hdEnhanceLocalContrast: [0, 1],
   hdEnhanceNoiseReduction: [0, 1],

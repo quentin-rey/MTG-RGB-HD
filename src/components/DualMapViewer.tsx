@@ -30,6 +30,9 @@ import {
   sanitizeOverlays,
   sanitizeOverlayOpacity,
   type OverlayOpacity,
+  sanitizeOverlayBlend,
+  type OverlayBlendSettings,
+  sanitizeRainMinimum,
   getDrawnOverlays,
   getDrawnBaseProduct,
   type OverlayId,
@@ -536,6 +539,18 @@ export default function DualMapViewer() {
       ? sanitizeOverlayOpacity(sharedSnapshot.overlayOpacity)
       : sanitizeOverlayOpacity(readStoredJson<unknown>(STORAGE_KEYS.overlayOpacity, {}))
   ));
+  const [overlayBlend, setOverlayBlend] = useState<OverlayBlendSettings>(() => (
+    sharedSnapshot
+      ? sanitizeOverlayBlend(sharedSnapshot.overlayBlend)
+      : sanitizeOverlayBlend(readStoredJson<unknown>(STORAGE_KEYS.overlayBlend, {}))
+  ));
+  // A link made before the threshold existed showed every class: it still does. Storage without
+  // it gets the default, which hides the palest class.
+  const [rainMinimum, setRainMinimum] = useState<number>(() => (
+    sharedSnapshot
+      ? sanitizeRainMinimum(sharedSnapshot.rainMinimum ?? 0)
+      : sanitizeRainMinimum(readStoredJson<unknown>(STORAGE_KEYS.rainMinimum, undefined))
+  ));
   const [fireHotspotEnabled, setFireHotspotEnabled] = useState<boolean>(() => {
     if (typeof sharedSnapshot?.fireHotspotEnabled === 'boolean') return sharedSnapshot.fireHotspotEnabled;
     return readStoredJson<boolean>(STORAGE_KEYS.fireHotspotEnabled, false);
@@ -636,6 +651,8 @@ export default function DualMapViewer() {
   const resetAdjustments = () => {
     resetImageAdjustments();
     setOverlayOpacity(sanitizeOverlayOpacity(undefined));
+    setOverlayBlend(sanitizeOverlayBlend(undefined));
+    setRainMinimum(sanitizeRainMinimum(undefined));
   };
 
   // Once a shared view has been read into `sharedSnapshot` (above), strip the `view` query param
@@ -765,6 +782,14 @@ export default function DualMapViewer() {
   useEffect(() => {
     safeSetLocalStorage(STORAGE_KEYS.overlayOpacity, JSON.stringify(overlayOpacity));
   }, [overlayOpacity]);
+
+  useEffect(() => {
+    safeSetLocalStorage(STORAGE_KEYS.overlayBlend, JSON.stringify(overlayBlend));
+  }, [overlayBlend]);
+
+  useEffect(() => {
+    safeSetLocalStorage(STORAGE_KEYS.rainMinimum, JSON.stringify(rainMinimum));
+  }, [rainMinimum]);
 
   useEffect(() => {
     safeSetLocalStorage(STORAGE_KEYS.fireHotspotEnabled, JSON.stringify(fireHotspotEnabled));
@@ -1007,6 +1032,8 @@ export default function DualMapViewer() {
     baseProduct,
     overlays,
     overlayOpacity,
+    overlayBlend,
+    rainMinimum,
     currentTime,
     fireHotspotEnabled,
     fireHotspotMinBrightness,
@@ -1436,7 +1463,7 @@ export default function DualMapViewer() {
     return [
       animationKind, playbackQuality, view,
       `${baseProduct}:${renderedLayers.rgb}${renderedLayers.vis}${renderedLayers.ir}`,
-      overlays.join('+'), overlays.map((id) => overlayOpacity[id]).join('+'),
+      overlays.join('+'), overlays.map((id) => `${overlayOpacity[id]}${overlayBlend[id]}`).join('+'), rainMinimum,
       fireHotspotEnabled, fireHotspotMinBrightness, fireHotspotMinRedBlueDiff, fireHotspotOpacity,
       irStyle, visBrightness, visContrast,
       hdEnhanceEnabled, hdEnhanceHighlightProtection, hdEnhanceLocalContrast, hdEnhanceNoiseReduction,
@@ -1548,6 +1575,8 @@ export default function DualMapViewer() {
         activeLayers: renderedLayers,
         overlays,
         overlayOpacity,
+        overlayBlend,
+        rainMinimum,
         fireHotspotEnabled,
         fireHotspotMinBrightness,
         fireHotspotMinRedBlueDiff,
@@ -1679,6 +1708,8 @@ export default function DualMapViewer() {
         activeLayers: renderedLayers,
         overlays,
         overlayOpacity,
+        overlayBlend,
+        rainMinimum,
         fireHotspotEnabled,
         fireHotspotMinBrightness,
         fireHotspotMinRedBlueDiff,
@@ -1938,6 +1969,8 @@ export default function DualMapViewer() {
       activeLayers: renderedLayers,
       overlays,
       overlayOpacity,
+      overlayBlend,
+      rainMinimum,
       fireHotspotEnabled,
       fireHotspotMinBrightness,
       fireHotspotMinRedBlueDiff,
@@ -2066,6 +2099,8 @@ export default function DualMapViewer() {
       baseProduct,
       overlays,
       overlayOpacity,
+      overlayBlend,
+      rainMinimum,
       autoReduceVisAtNight,
       currentTime,
       fireHotspotEnabled,
@@ -2459,6 +2494,10 @@ export default function DualMapViewer() {
             onOverlaysChange={setOverlays}
             overlayOpacity={overlayOpacity}
             onOverlayOpacityChange={(id, value) => setOverlayOpacity((prev) => ({ ...prev, [id]: clampAdjustment('overlayOpacity', value) }))}
+            overlayBlend={overlayBlend}
+            onOverlayBlendChange={(id, blend) => setOverlayBlend((prev) => ({ ...prev, [id]: blend }))}
+            rainMinimum={rainMinimum}
+            onRainMinimumChange={(value) => setRainMinimum(sanitizeRainMinimum(value))}
             onAutoReduceVisAtNightChange={setAutoReduceVisAtNight}
             onFireHotspotEnabledChange={setFireHotspotEnabled}
             onFireHotspotMinBrightnessChange={setFireHotspotMinBrightness}

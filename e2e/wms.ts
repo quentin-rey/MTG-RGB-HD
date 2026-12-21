@@ -36,7 +36,8 @@ export function solidPng(width: number, height: number, [r, g, b]: [number, numb
  * resizing it. Everything else (the freshness probe, the border files) is refused, which the app
  * must survive anyway.
  */
-export type ImageRequest = { layer: string; format: string; width: number; time: string };
+/** `sld` is the style sent with the request (`SLD_BODY`), empty without one. */
+export type ImageRequest = { layer: string; format: string; width: number; time: string; sld: string };
 
 export async function stubImagery(target: BrowserContext | Page): Promise<{
   imageRequests: () => number;
@@ -53,7 +54,9 @@ export async function stubImagery(target: BrowserContext | Page): Promise<{
       return;
     }
     const width = Number(param('width'));
-    requests.push({ layer: param('layers') ?? '', format: param('format') ?? '', width, time: param('time') ?? '' });
+    requests.push({
+      layer: param('layers') ?? '', format: param('format') ?? '', width, time: param('time') ?? '', sld: param('sld_body') ?? '',
+    });
     const height = Number(param('height'));
     const key = `${width}x${height}`;
     if (!cache.has(key)) cache.set(key, solidPng(width, height, STUB_COLOR));
