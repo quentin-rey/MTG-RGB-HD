@@ -32,10 +32,15 @@ is centered on France; the map can be freely panned over Europe and Africa.
 - Independent RGB, VIS (0.6 µm), and IR (10.5 µm) toggles across **7
   visualization modes**: RGB, VIS, IR, RGB+VIS (HD), Sandwich (VIS+IR),
   Cloud-only (RGB+IR), and Hybrid (RGB+VIS+IR)
-- **Fire hotspot overlay** (Fire Temperature RGB): an independent,
-  always-on-top layer with live-adjustable detection thresholds (opacity,
-  sensitivity, minimum brightness), toggled separately from the main layer
-  combination
+- **GeoColour** (GEO button): EUMETSAT's product shown on its own, colour by
+  day, clouds and city lights by night. Once the sun is down, RGB, VIS and
+  RGB+VIS show GeoColour in their place; combinations with IR keep raw IR
+- **Overlays button** ("Calques"), one panel for everything laid over the
+  imagery, on any base:
+  - **Fire hotspots** (Fire Temperature RGB) with live-adjustable detection
+    thresholds (opacity, sensitivity, minimum brightness)
+  - **Lightning** (Lightning Imager, flashes per 2 km pixel over 5 minutes,
+    from 30 May 2025), with its legend
 
 ### Adjustments & Refinement
 
@@ -66,8 +71,8 @@ loads none of it.
   map with an optional boomerang, then download exactly what you just watched
   as a GIF or a WebM — no second render. GIF palette/dithering, final pause
   and WebM quality live in the panel's collapsible **File settings**
-- Borders, departments, cities, the fire hotspot layer, and a source
-  watermark are baked directly into every export, at every resolution
+- Borders, departments, cities, the fire hotspot and lightning layers, and a
+  source watermark are baked directly into every export, at every resolution
 - Resolution- and timestamp-tagged filenames that always match what you get
 
 ### User Experience
@@ -258,9 +263,9 @@ that *increases* file size, so it's not a size-reduction lever.
    (contrast, brightness, saturation, etc.)
 4. **Add Overlays**: Enable borders, departments, and cities from the Adjustments
    panel
-5. **Spot fires**: Click the 🔥 button to open its own panel, enable the fire
-   hotspot overlay, and tune opacity/sensitivity/brightness thresholds live
-   against the current view
+5. **Spot fires and storms**: Click the overlays button ("Calques") to switch
+   on fire hotspots or lightning, and tune the fire opacity/sensitivity/
+   brightness thresholds live against the current view
 6. **Export a still**: Click "Export" to open the export modal. You preview
    each available format as a thumbnail, pick a file format (PNG/JPEG) and
    resolution, then export — a single file if one format is selected, a ZIP
