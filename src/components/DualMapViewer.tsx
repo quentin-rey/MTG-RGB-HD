@@ -2452,7 +2452,7 @@ export default function DualMapViewer() {
         </div>
       </header>
 
-      {/* Maps Layout */}
+      {/* Map */}
       <main className="flex-1 w-full min-h-0 relative z-0">
         <div className="w-full h-full relative z-0">
           <div className="absolute top-4 left-4 right-4 z-[400] flex flex-col gap-2 pointer-events-none">
