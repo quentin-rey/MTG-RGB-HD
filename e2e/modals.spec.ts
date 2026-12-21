@@ -42,7 +42,7 @@ async function checkModal(page: Page, opener: Locator, name: string) {
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(opener).toBeFocused();
-  expect(await page.locator('[inert]').count()).toBe(0);
+  await expect(page.locator('[inert]')).toHaveCount(0);
 }
 
 test('the Info, Help and Export windows are modal on a computer', async ({ page }) => {
@@ -63,7 +63,7 @@ test('the More options window is modal on a phone, and closes if the screen wide
   await expect(page.getByRole('dialog', { name: "Plus d'options" })).toBeVisible();
   await page.setViewportSize({ width: 1024, height: 760 });
   await expect(page.getByRole('dialog', { name: "Plus d'options" })).toHaveCount(0);
-  expect(await page.locator('[inert]').count()).toBe(0);
+  await expect(page.locator('[inert]')).toHaveCount(0);
 });
 
 // Shortcuts and arrows do not act behind a window, nor open a second one over it: closing that one
@@ -82,7 +82,7 @@ test('nothing acts behind an open window, and windows do not stack', async ({ pa
 
   await page.keyboard.press('i');
   await expect(info).toHaveCount(0);
-  expect(await page.locator('[inert]').count()).toBe(0);
+  await expect(page.locator('[inert]')).toHaveCount(0);
   await expect(slider).toHaveAttribute('aria-valuetext', /12:00/);
   expect(await page.evaluate(() => localStorage.getItem('mtg_fire_hotspot_enabled'))).not.toBe('true');
 });
@@ -128,5 +128,5 @@ test('the leave-the-animation confirmation is modal, and Escape resumes', async 
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(page.getByLabel('Mettre en pause')).toBeVisible();
-  expect(await page.locator('[inert]').count()).toBe(inertBefore);
+  await expect(page.locator('[inert]')).toHaveCount(inertBefore);
 });
