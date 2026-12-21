@@ -1157,8 +1157,7 @@ export default function DualMapViewer() {
     if (!isMapLoading) loadExport().catch(() => {});
   }, [isMapLoading]);
 
-  const handleTimeChange = (newTimeStr: string) => {
-    if (requestPlaybackExit(() => handleTimeChange(newTimeStr))) return;
+  const applyTimeChange = (newTimeStr: string) => {
     setIsBackgroundRefresh(false);
     const newTime = new Date(newTimeStr);
     const maxTime = new Date(latestAvailableTime);
@@ -1170,6 +1169,13 @@ export default function DualMapViewer() {
     } else {
       setCurrentTime(newTimeStr);
     }
+  };
+
+  // The held-back action is the change itself, not this function: it runs once the user has chosen
+  // to leave, from a render where the animation is still on, and would ask the question again.
+  const handleTimeChange = (newTimeStr: string) => {
+    if (requestPlaybackExit(() => applyTimeChange(newTimeStr))) return;
+    applyTimeChange(newTimeStr);
   };
 
   // Auto-update (#50). Advances only when a genuinely newer slot appears AND the user was already

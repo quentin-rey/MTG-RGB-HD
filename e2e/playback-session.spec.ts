@@ -1,0 +1,67 @@
+import { expect, test, type Page } from '@playwright/test';
+
+import { PREVIEW_SIZE, stubImagery, viewLink } from './wms';
+
+/** What starts, holds back and ends an animation session, around the animation itself. */
+const VIEW = {
+  currentTime: '2026-12-19T12:00',
+  language: 'fr',
+  activeLayers: { rgb: true, vis: false, ir: false },
+  playbackPreset: '3h',
+  playbackFps: 4,
+  playbackQuality: 960,
+};
+
+async function startAnimation(page: Page) {
+  const stub = await stubImagery(page);
+  await page.goto(viewLink(VIEW));
+  await expect(page.locator('.leaflet-tile-loaded').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Animation', exact: true }).click();
+  return { stub, play: () => page.getByRole('button', { name: /^Lire l'animation/ }).first().click() };
+}
+
+const timeSlider = (page: Page) => page.getByLabel("Heure de l'image (UTC)");
+const frames = (page: Page) => page.locator('main img[src^="blob:"].object-cover');
+const exitDialog = (page: Page) => page.getByRole('dialog', { name: "Quitter l'animation\u202f?" });
+
+test('leaving the animation for another time shows that time', async ({ page }) => {
+  const { play } = await startAnimation(page);
+  await play();
+  await expect(frames(page)).toBeVisible({ timeout: 30_000 });
+
+  await timeSlider(page).fill(String(6 * 60));
+  await exitDialog(page).getByRole('button', { name: 'Quitter', exact: true }).click();
+
+  await expect(exitDialog(page)).toHaveCount(0);
+  await expect(frames(page)).toHaveCount(0);
+  await expect(timeSlider(page)).toHaveValue(String(6 * 60));
+});
+
+test('auto-update is suspended by an animation and given back after it', async ({ page }) => {
+  const { play } = await startAnimation(page);
+  const auto = page.getByRole('button', { name: 'Auto : mise à jour automatique des images' });
+  await auto.click();
+  await expect(auto).toHaveAttribute('aria-pressed', 'true');
+  await play();
+  await expect(frames(page)).toBeVisible({ timeout: 30_000 });
+  await expect(auto).toHaveAttribute('aria-pressed', 'false');
+
+  await page.getByRole('button', { name: 'Quitter la lecture' }).click();
+  await expect(frames(page)).toHaveCount(0);
+  await expect(auto).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('replaying a closed animation renders nothing again', async ({ page }) => {
+  const { stub, play } = await startAnimation(page);
+  const rendered = () => stub.requests().filter(({ width }) => width > PREVIEW_SIZE).length;
+  await play();
+  await expect(frames(page)).toBeVisible({ timeout: 30_000 });
+  const before = rendered();
+  expect(before).toBeGreaterThan(0);
+
+  await page.getByRole('button', { name: 'Quitter la lecture' }).click();
+  await expect(frames(page)).toHaveCount(0);
+  await play();
+  await expect(frames(page)).toBeVisible();
+  expect(rendered()).toBe(before);
+});
