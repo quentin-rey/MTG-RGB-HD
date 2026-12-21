@@ -1326,8 +1326,8 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
         loadingStuckTimeoutRef.current = null;
       }
     };
-    // Mount-only by design: this builds the two Leaflet instances. Re-running it for any of the
-    // values it reads would tear the maps down and rebuild them.
+    // Mount-only by design: this builds the Leaflet map. Re-running it for any of the values it
+    // reads would tear the map down and rebuild it.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
