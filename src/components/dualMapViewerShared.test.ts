@@ -17,6 +17,7 @@ import {
   getDrawnOverlays,
   isOverlayAvailableAt,
   sanitizeOverlays,
+  sanitizeOverlayOpacity,
   sanitizeBaseProduct,
   getDefaultExportKinds,
   isHdEnhancementActive,
@@ -326,6 +327,15 @@ describe('overlays', () => {
     expect(sanitizeOverlays(['lightning', 'precipitation'])).toEqual(['precipitation', 'lightning']);
     expect(sanitizeOverlays(undefined)).toEqual([]);
     expect(sanitizeOverlays('lightning')).toEqual([]);
+  });
+
+  // Read from links and storage: clamped (rule 5), and each overlay's default when missing.
+  it('reads overlay opacities with their defaults and limits', () => {
+    expect(sanitizeOverlayOpacity(undefined)).toEqual({ precipitation: 0.6, lightning: 1 });
+    expect(sanitizeOverlayOpacity({ precipitation: 0.3 })).toEqual({ precipitation: 0.3, lightning: 1 });
+    expect(sanitizeOverlayOpacity({ precipitation: 0, lightning: 4 })).toEqual({ precipitation: 0.1, lightning: 1 });
+    expect(sanitizeOverlayOpacity({ precipitation: '0.3', lightning: Number.NaN })).toEqual({ precipitation: 0.6, lightning: 1 });
+    expect(sanitizeOverlayOpacity([0.2])).toEqual({ precipitation: 0.6, lightning: 1 });
   });
 
   // The time dimension snaps to the nearest image: before the first one, it would show that one.

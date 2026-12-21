@@ -19,8 +19,9 @@
   innerHTML. There used to be a hidden 1px second map; it only carried a copy
   of the overlays and is gone.
 
-  Overlays from `OVERLAYS` (rain, then lightning) are plain WMS tile layers
-  from z-index 350 in registry order, so rain areas sit under lightning, all
+  Overlays from `OVERLAYS` (rain, then lightning) are plain WMS tile layers,
+  each at its own opacity (built with it, then `setOpacity` when its slider
+  moves, without rebuilding the layer), from z-index 350 in registry order, so rain areas sit under lightning, all
   above the fire layer (340) and below the borders and cities in the overlay
   pane, the order the export draws them in. Always `image/png`:
   `image/vnd.jpeg-png` can come back as an opaque JPEG, which for a layer

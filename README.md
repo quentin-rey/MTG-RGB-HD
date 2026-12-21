@@ -40,9 +40,9 @@ is centered on France; the map can be freely panned over Europe and Africa.
   - **Fire hotspots** (Fire Temperature RGB) with live-adjustable detection
     thresholds (opacity, sensitivity, minimum brightness)
   - **Rain** (H SAF H40B, rain rate in mm/h from infrared calibrated by
-    microwave passes, from 23 July 2026), with its legend
+    microwave passes, from 23 July 2026), with its legend and opacity
   - **Lightning** (Lightning Imager, flashes per 2 km pixel over 5 minutes,
-    from 30 May 2025), with its legend
+    from 30 May 2025), with its legend and opacity
 
 ### Adjustments & Refinement
 

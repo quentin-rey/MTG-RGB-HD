@@ -17,6 +17,8 @@ import {
   OVERLAY_IDS,
   OVERLAYS,
   type OverlayId,
+  type OverlayOpacity,
+  ADJUSTMENT_LIMITS,
   sanitizeOverlays,
   IR_STYLES,
   themedClass,
@@ -1144,9 +1146,16 @@ function formatArchiveStart(archiveStart: string): string {
   return `${day}/${month}/${year}`;
 }
 
-function OverlayLegend(props: { id: OverlayId; t: Translator; isLight: boolean }) {
-  const { id, t, isLight } = props;
+function OverlayLegend(props: {
+  id: OverlayId;
+  opacity: number;
+  onOpacityChange: (value: number) => void;
+  t: Translator;
+  isLight: boolean;
+}) {
+  const { id, opacity, onOpacityChange, t, isLight } = props;
   const legend = OVERLAY_LEGENDS[id];
+  const opacityLabel = `${t('overlayOpacity')} (${t(OVERLAY_TEXT_KEYS[id].label)})`;
   return (
     <div className="pl-6 pt-1" data-testid={`overlay-legend-${id}`}>
       <div className="h-2 rounded-sm" style={{ background: legend.gradient }} aria-hidden="true" />
@@ -1162,6 +1171,22 @@ function OverlayLegend(props: { id: OverlayId; t: Translator; isLight: boolean }
         ))}
       </div>
       <div className={`text-[11px] ${themedClass(isLight, 'text-slate-500', 'text-slate-400')}`}>{t(OVERLAY_TEXT_KEYS[id].unit)}</div>
+      <div className="pt-2">
+        <div className="flex justify-between text-xs mb-1">
+          <span className={themedClass(isLight, 'text-slate-500', 'text-slate-400')}>{t('overlayOpacity')}</span>
+          <span className={`font-mono ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{Math.round(opacity * 100)}%</span>
+        </div>
+        <input
+          type="range"
+          aria-label={opacityLabel}
+          min={ADJUSTMENT_LIMITS.overlayOpacity[0]}
+          max={ADJUSTMENT_LIMITS.overlayOpacity[1]}
+          step="0.05"
+          value={opacity}
+          onChange={(e) => onOpacityChange(parseFloat(e.target.value))}
+          className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-blue-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`}
+        />
+      </div>
     </div>
   );
 }
@@ -1684,6 +1709,8 @@ type OverlaysPanelProps = {
   onOverlaysChange: (next: OverlayId[]) => void;
   onToggle: () => void;
   overlays: OverlayId[];
+  overlayOpacity: OverlayOpacity;
+  onOverlayOpacityChange: (id: OverlayId, value: number) => void;
   t: Translator;
   theme: UiTheme;
 };
@@ -1710,6 +1737,8 @@ export function OverlaysPanel(props: OverlaysPanelProps) {
     onOverlaysChange,
     onToggle,
     overlays,
+    overlayOpacity,
+    onOverlayOpacityChange,
     t,
     theme,
   } = props;
@@ -1799,7 +1828,15 @@ export function OverlaysPanel(props: OverlaysPanelProps) {
                     {!isAvailable && (
                       <div className={`text-[11px] ${themedClass(isLight, 'text-slate-500', 'text-slate-400')}`}>{unavailableText}</div>
                     )}
-                    {isOn && isAvailable && <OverlayLegend id={id} t={t} isLight={isLight} />}
+                    {isOn && isAvailable && (
+                      <OverlayLegend
+                        id={id}
+                        opacity={overlayOpacity[id]}
+                        onOpacityChange={(value) => onOverlayOpacityChange(id, value)}
+                        t={t}
+                        isLight={isLight}
+                      />
+                    )}
                   </div>
                 );
               })}
@@ -2725,6 +2762,8 @@ type Map2ControlBarProps = {
   currentTime: string;
   overlays: OverlayId[];
   onOverlaysChange: (next: OverlayId[]) => void;
+  overlayOpacity: OverlayOpacity;
+  onOverlayOpacityChange: (id: OverlayId, value: number) => void;
   onActiveLayersChange: (next: ActiveLayers) => void;
   onAutoReduceVisAtNightChange: (value: boolean) => void;
   onFireHotspotEnabledChange: (value: boolean) => void;
@@ -2795,6 +2834,8 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
     currentTime,
     overlays,
     onOverlaysChange,
+    overlayOpacity,
+    onOverlayOpacityChange,
     onActiveLayersChange,
     onAutoReduceVisAtNightChange,
     onFireHotspotEnabledChange,
@@ -3000,6 +3041,8 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
         currentTime={currentTime}
         overlays={overlays}
         onOverlaysChange={onOverlaysChange}
+        overlayOpacity={overlayOpacity}
+        onOverlayOpacityChange={onOverlayOpacityChange}
         t={t}
         theme={theme}
       />

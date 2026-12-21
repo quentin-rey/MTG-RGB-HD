@@ -35,7 +35,7 @@ test('the overlays button switches fires and lightning, and shows which are on',
   await button.click();
   await expect(button).toHaveAttribute('aria-expanded', 'true');
   await page.getByLabel('Points chauds (feux)').check();
-  await page.getByLabel('Foudre').check();
+  await page.getByRole('checkbox', { name: 'Foudre', exact: true }).check();
   await expect(page.getByTestId('overlay-dots').locator('span')).toHaveCount(2);
   await expect.poll(() => wms.requests().some((request) => request.layer === 'mtg_fd:rgb_firetemperature')).toBe(true);
   await expect.poll(() => lightningRequests(wms).length).toBeGreaterThan(0);
@@ -44,7 +44,7 @@ test('the overlays button switches fires and lightning, and shows which are on',
   await page.keyboard.press('Escape');
   await page.getByTitle("Ajustements d'image").click();
   await expect(page.getByLabel('Frontières')).toBeVisible();
-  await expect(page.getByLabel('Foudre')).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Foudre', exact: true })).toHaveCount(0);
 });
 
 test('the lightning box draws the layer as a transparent PNG, with its legend', async ({ page }) => {
@@ -52,14 +52,14 @@ test('the lightning box draws the layer as a transparent PNG, with its legend', 
   expect(lightningRequests(wms)).toHaveLength(0);
 
   await page.getByRole('button', { name: 'Calques', exact: true }).click();
-  await page.getByLabel('Foudre').check();
+  await page.getByRole('checkbox', { name: 'Foudre', exact: true }).check();
   await expect(page.getByTestId('overlay-legend-lightning')).toBeVisible();
   await expect(page.locator('.overlay-lightning-layer-tiles .leaflet-tile-loaded').first()).toBeVisible();
   const requests = lightningRequests(wms);
   expect(requests.length).toBeGreaterThan(0);
   expect(requests.every((request) => request.format === 'image/png'), JSON.stringify(requests)).toBe(true);
 
-  await page.getByLabel('Foudre').uncheck();
+  await page.getByRole('checkbox', { name: 'Foudre', exact: true }).uncheck();
   await expect(page.locator('.overlay-lightning-layer-tiles')).toHaveCount(0);
 });
 
@@ -78,7 +78,7 @@ test('lightning lies over GeoColour too, and a link carries it', async ({ page }
 test('before its first image, lightning is neither asked for nor offered', async ({ page }) => {
   const wms = await open(page, { currentTime: '2025-01-01T12:00', overlays: ['lightning'], activeLayers: { rgb: true, vis: false, ir: false } });
   await page.getByRole('button', { name: 'Calques', exact: true }).click();
-  await expect(page.getByLabel('Foudre')).toBeDisabled();
+  await expect(page.getByRole('checkbox', { name: 'Foudre', exact: true })).toBeDisabled();
   await expect(page.getByText('Pas de données avant le 30/05/2025')).toBeVisible();
 
   await page.keyboard.press('Escape');

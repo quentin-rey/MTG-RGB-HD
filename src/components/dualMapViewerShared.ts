@@ -33,6 +33,7 @@ export const STORAGE_KEYS = {
   activeLayers: 'mtg_active_layers',
   baseProduct: 'mtg_base_product',
   overlays: 'mtg_overlays',
+  overlayOpacity: 'mtg_overlay_opacity',
   autoReduceVisAtNight: 'mtg_auto_reduce_vis_night',
   autoUpdate: 'mtg_auto_update',
   currentTime: 'mtg_current_time',
@@ -140,12 +141,17 @@ export type OverlayDefinition = {
    * a time before this one would silently show this first image: nothing is requested then.
    */
   archiveStart: string;
+  /**
+   * Layer opacity until the user moves its slider. Below 1 where the layer covers wide areas
+   * (rain's lightest class hides the clouds it falls from); 1 for sparse marks.
+   */
+  defaultOpacity: number;
 };
 
 // Key order is drawing order: rain areas first, lightning dots on top of them.
 export const OVERLAYS: Record<OverlayId, OverlayDefinition> = {
-  precipitation: { wmsLayer: LAYER_PRECIPITATION, archiveStart: '2026-07-23T00:00' },
-  lightning: { wmsLayer: LAYER_LIGHTNING, archiveStart: '2025-05-30T15:00' },
+  precipitation: { wmsLayer: LAYER_PRECIPITATION, archiveStart: '2026-07-23T00:00', defaultOpacity: 0.6 },
+  lightning: { wmsLayer: LAYER_LIGHTNING, archiveStart: '2025-05-30T15:00', defaultOpacity: 1 },
 };
 
 export const OVERLAY_IDS = Object.keys(OVERLAYS) as OverlayId[];
@@ -154,6 +160,22 @@ export const OVERLAY_IDS = Object.keys(OVERLAYS) as OverlayId[];
 export function sanitizeOverlays(input: unknown): OverlayId[] {
   if (!Array.isArray(input)) return [];
   return OVERLAY_IDS.filter((id) => input.includes(id));
+}
+
+export type OverlayOpacity = Record<OverlayId, number>;
+
+/**
+ * Each overlay's opacity, from a share link or storage: clamped (rule 5), and the overlay's
+ * default where the value is missing or not a number.
+ */
+export function sanitizeOverlayOpacity(input: unknown): OverlayOpacity {
+  const values = (input && typeof input === 'object' ? input : {}) as Partial<Record<OverlayId, unknown>>;
+  return Object.fromEntries(OVERLAY_IDS.map((id) => {
+    const value = values[id];
+    return [id, typeof value === 'number' && Number.isFinite(value)
+      ? clampAdjustment('overlayOpacity', value)
+      : OVERLAYS[id].defaultOpacity];
+  })) as OverlayOpacity;
 }
 
 /** `time` as the app writes it, `YYYY-MM-DDTHH:mm` (a longer ISO string works too). */
@@ -190,6 +212,7 @@ export const ADJUSTMENT_LIMITS = {
   fireHotspotMinBrightness: [0, 255],
   fireHotspotMinRedBlueDiff: [0, 255],
   fireHotspotOpacity: [0.1, 1],
+  overlayOpacity: [0.1, 1],
   hdEnhanceHighlightProtection: [0, 1],
   hdEnhanceLocalContrast: [0, 1],
   hdEnhanceNoiseReduction: [0, 1],

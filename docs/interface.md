@@ -83,7 +83,9 @@
   drawn, with one dot per overlay on (orange for fires, green for rain,
   yellow for lightning). In the panel, fires keep their thresholds; an overlay ticked
   shows its legend, redrawn from EUMETSAT's scale so the colours read the
-  same, in French and English. Before its first image the box is disabled and
+  same, in French and English, and an opacity slider ("Opacité (Pluie)" for
+  screen readers). Rain starts at 60 %: its palest class is opaque and would
+  hide the clouds under it. Lightning starts at 100 %. Before its first image the box is disabled and
   says from when data exist. A new overlay adds a section here, not a button.
 
 - **The night badge** under the title says which stand-in the map shows once
