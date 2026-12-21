@@ -5,6 +5,7 @@ export const LAYER_IR = 'mtg_fd:ir105_hrfi';
 export const LAYER_FIRETEMP = 'mtg_fd:rgb_firetemperature';
 /** Colour by day, clouds and city lights by night: one product, no blending. */
 export const LAYER_GEOCOLOUR = 'mtg_fd:rgb_geocolour';
+export const LAYER_FOG = 'mtg_fd:rgb_fog';
 /** Lightning Imager, Accumulated Flash Area: flashes per 2 km pixel over 5 minutes, transparent elsewhere. */
 export const LAYER_LIGHTNING = 'mtg_fd:li_afa';
 /** Rain rate in mm/h, from FCI infrared calibrated by microwave passes (H SAF H40B), transparent where dry. */
@@ -80,7 +81,7 @@ export type City = {
 
 export type IrStyle = (typeof IR_STYLES)[number]['id'];
 export type HdEnhancementPreset = 'natural' | 'balanced' | 'punchy' | 'analyze' | 'custom';
-export type ExportKind = 'vis' | 'rgb' | 'ir' | 'hd' | 'sandwich' | 'hybrid' | 'geocolour';
+export type ExportKind = 'vis' | 'rgb' | 'ir' | 'hd' | 'sandwich' | 'hybrid' | 'fog';
 export type MapOptions = {
   bordersOpacity: number;
   /** Multiplier on the per-zoom city visibility thresholds in `getVisibleCities`
@@ -113,14 +114,56 @@ export const DEFAULT_ACTIVE_LAYERS: ActiveLayers = {
 };
 
 /**
- * What the map is built from. `composite` is the RGB/VIS/IR layers and their 7 combinations;
- * every other product is a single image shown on its own, without blending or night fallback.
- * The RGB/VIS/IR selection is kept while another product is shown, but nothing reads it then:
- * renderers get `NO_LAYERS` (see `getRenderedLayers`).
+ * What the user picks the map to be built from. `composite` is the RGB/VIS/IR layers and their 7
+ * combinations; `fog` is a single image shown on its own, without blending or night fallback.
+ * The RGB/VIS/IR selection is kept while fog is shown, but nothing reads it then: renderers get
+ * `NO_LAYERS` (see `getRenderedLayers`).
+ *
+ * GeoColour was a product here too until it duplicated RGB by day; it is now only drawn in place
+ * of something else (`DrawnProduct`), and a link or storage entry still naming it means the
+ * composite, which shows GeoColour at night anyway.
  */
-export type BaseProduct = 'composite' | 'geocolour';
-export const BASE_PRODUCTS: readonly BaseProduct[] = ['composite', 'geocolour'];
+export type BaseProduct = 'composite' | 'fog';
+export const BASE_PRODUCTS: readonly BaseProduct[] = ['composite', 'fog'];
 export const DEFAULT_BASE_PRODUCT: BaseProduct = 'composite';
+
+/** What is drawn: the product picked, or GeoColour standing in for fog without an image. */
+export type DrawnProduct = BaseProduct | 'geocolour';
+
+/** Solar elevation (degrees, at the map centre) below which the map is treated as night. */
+export const NIGHT_ELEVATION = 1.5;
+
+/**
+ * The fog / low clouds RGB (Night Microphysics) is made for the night and is not published every
+ * day from 10:00 to 13:50 UTC; checked on four dates from June 2025 to March 2026. GeoServer
+ * answers a time in that window with an error, or 10:00 with the 09:50 image, and a time before
+ * the archive with an error too: none of them is ever asked for.
+ */
+export const FOG_PRODUCT = {
+  archiveStart: '2025-06-06T18:40',
+  unpublishedFrom: '10:00',
+  unpublishedTo: '13:50',
+} as const;
+
+/** Why fog is not drawn at a time: daylight at the map centre, or no image published then. */
+export type FogStandInReason = 'day' | 'unpublished';
+
+/** `time` as the app writes it, `YYYY-MM-DDTHH:mm` (a longer ISO string works too). */
+export function getFogStandInReason(time: string, solarElevation: number): FogStandInReason | null {
+  if (solarElevation >= NIGHT_ELEVATION) return 'day';
+  const minute = time.slice(11, 16);
+  if (time.slice(0, 16) < FOG_PRODUCT.archiveStart) return 'unpublished';
+  if (minute >= FOG_PRODUCT.unpublishedFrom && minute <= FOG_PRODUCT.unpublishedTo) return 'unpublished';
+  return null;
+}
+
+/**
+ * The product actually drawn: fog stays selected while it has no image, and GeoColour shows
+ * meanwhile. The map, each export and animation frame, and the freshness probe all read this.
+ */
+export function getDrawnBaseProduct(product: BaseProduct, time: string, solarElevation: number): DrawnProduct {
+  return product === 'fog' && getFogStandInReason(time, solarElevation) !== null ? 'geocolour' : product;
+}
 
 /** From a share link or storage: anything unknown falls back to the composite. */
 export function sanitizeBaseProduct(input: unknown): BaseProduct {
@@ -195,7 +238,7 @@ export const NO_LAYERS: ActiveLayers = { rgb: false, vis: false, ir: false };
  * The layers the renderers draw. Under any product but the composite, none: every rule keyed on
  * a layer (blend, HD enhancement, which controls show) then stands aside by itself.
  */
-export function getRenderedLayers(activeLayers: ActiveLayers, baseProduct: BaseProduct): ActiveLayers {
+export function getRenderedLayers(activeLayers: ActiveLayers, baseProduct: DrawnProduct): ActiveLayers {
   return baseProduct === 'composite' ? activeLayers : NO_LAYERS;
 }
 
@@ -259,7 +302,7 @@ export function getSinglePanelTitle(layers: ActiveLayers, localized: {
 }
 
 export function getAvailableExportKindsFromLayers(layers: ActiveLayers, baseProduct: BaseProduct = 'composite'): ExportKind[] {
-  if (baseProduct === 'geocolour') return ['geocolour'];
+  if (baseProduct === 'fog') return ['fog'];
   const kinds: ExportKind[] = [];
   if (layers.vis) kinds.push('vis');
   if (layers.rgb) kinds.push('rgb');
@@ -293,7 +336,7 @@ export function getDefaultExportKinds(
 
 /** The product an export kind is drawn from: the composite for every kind but a standalone product. */
 export function getExportKindProduct(kind: ExportKind): BaseProduct {
-  return kind === 'geocolour' ? 'geocolour' : 'composite';
+  return kind === 'fog' ? 'fog' : 'composite';
 }
 
 /** The layer set an export kind is made of — the inverse of `getAvailableExportKindsFromLayers`. */
@@ -312,9 +355,9 @@ export function getExportLabel(kind: ExportKind, labels: {
   hd: string;
   hybrid: string;
   sandwich: string;
-  geocolour: string;
+  fog: string;
 }): string {
-  if (kind === 'geocolour') return labels.geocolour;
+  if (kind === 'fog') return labels.fog;
   if (kind === 'vis') return labels.vis;
   if (kind === 'rgb') return labels.rgb;
   if (kind === 'ir') return labels.ir;
@@ -331,7 +374,7 @@ export function getExportLabel(kind: ExportKind, labels: {
  * always say "HD" even when the enhancement toggle was off, which was misleading.
  */
 export function getExportBadge(kind: ExportKind, hdEnhanceEnabled: boolean): string {
-  if (kind === 'geocolour') return 'GEOCOLOUR';
+  if (kind === 'fog') return 'FOG';
   if (kind === 'vis') return 'VIS';
   if (kind === 'rgb') return 'RGB';
   if (kind === 'ir') return 'IR10.5';
@@ -341,7 +384,7 @@ export function getExportBadge(kind: ExportKind, hdEnhanceEnabled: boolean): str
 }
 
 export function getExportFileBaseName(kind: ExportKind, hdEnhanceEnabled: boolean): string {
-  if (kind === 'geocolour') return 'GEOCOLOUR';
+  if (kind === 'fog') return 'FOG';
   if (kind === 'vis') return 'VIS_0.6';
   if (kind === 'rgb') return 'RGB_TRUE_COLOR';
   if (kind === 'ir') return 'IR10.5';
@@ -493,6 +536,7 @@ export function getRenderedWmsLayers(params: {
   if (blendState.baseLayer === 'vis') layers.add(LAYER_VIS);
   if (blendState.baseLayer === 'ir') layers.add(LAYER_IR);
   if (blendState.baseLayer === 'geocolour') layers.add(LAYER_GEOCOLOUR);
+  if (blendState.baseLayer === 'fog') layers.add(LAYER_FOG);
 
   if (blendState.isVisOverlayEnabled) layers.add(LAYER_VIS);
   if (blendState.isIrOverlayEnabled) layers.add(LAYER_IR);
@@ -605,6 +649,33 @@ export async function fetchVerifiedLatestAvailableTime(layers: string[]): Promis
   } finally {
     window.clearTimeout(timeoutId);
   }
+}
+
+/**
+ * The latest time for a fog view, from the latest time of the other probed layers (GeoColour
+ * among them) and fog's own. Fog has no image by day or from 10:00 to 13:50 UTC, and GeoColour
+ * shows then: where fog is not drawn at the others' latest time, that time stands. Probing fog
+ * alone held "Dernier" on 09:50 until the 14:00 image came out, about 14:30, wherever the map
+ * centre was still dark at 09:50, while GeoColour had every slot in between.
+ */
+export function pickFogLatestTime(othersLatest: string, fogLatest: string, isFogDrawnAt: (time: string) => boolean): string {
+  if (!isFogDrawnAt(othersLatest)) return othersLatest;
+  return fogLatest < othersLatest ? fogLatest : othersLatest;
+}
+
+/** `fetchVerifiedLatestAvailableTime` for a fog view: see `pickFogLatestTime`. */
+export async function fetchVerifiedFogLatestAvailableTime(
+  otherLayers: string[],
+  isFogDrawnAt: (time: string) => boolean,
+): Promise<LatestAvailableProbe> {
+  const others = otherLayers.filter((layer) => layer !== LAYER_FOG && layer !== LAYER_GEOCOLOUR);
+  const [withGeocolour, fog] = await Promise.all([
+    fetchVerifiedLatestAvailableTime([...others, LAYER_GEOCOLOUR]),
+    fetchVerifiedLatestAvailableTime([LAYER_FOG]),
+  ]);
+  if (!withGeocolour.verified || !isFogDrawnAt(withGeocolour.time)) return withGeocolour;
+  if (!fog.verified) return { time: withGeocolour.time, verified: false };
+  return { time: pickFogLatestTime(withGeocolour.time, fog.time, isFogDrawnAt), verified: true };
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -776,7 +847,7 @@ export type LayerBlendState = {
   isNightFallbackActive: boolean;
   /** What stands in for the selected layers once the sun is down, or null when they show as chosen. */
   nightFallbackBase: NightFallbackBase | null;
-  baseLayer: 'rgb' | 'ir' | 'vis' | 'geocolour';
+  baseLayer: 'rgb' | 'ir' | 'vis' | 'geocolour' | 'fog';
   isRgbBasedCloudOnlyMode: boolean;
   isCloudOnlyIrMode: boolean;
   effectiveCloudOnlyIrOpacity: number;
@@ -812,8 +883,11 @@ export function computeLayerBlendState(params: {
   sandwichOpacity: number;
   autoReduceVisAtNight: boolean;
   solarElevation: number;
-  /** A product other than the composite is drawn alone: no overlay, no blend, no night fallback. */
-  baseProduct?: BaseProduct;
+  /**
+   * The product drawn (`getDrawnBaseProduct`), not the one selected: fog by day is GeoColour.
+   * A product other than the composite is drawn alone: no overlay, no blend, no night fallback.
+   */
+  baseProduct?: DrawnProduct;
 }): LayerBlendState {
   const { rgbHdOpacity, sandwichOpacity, autoReduceVisAtNight, solarElevation } = params;
   const baseProduct = params.baseProduct ?? 'composite';
@@ -858,7 +932,7 @@ export function computeLayerBlendState(params: {
   // What stands in depends on whether IR is selected (see `getNightFallbackBase`): GeoColour where
   // it is not, raw IR where it is. The ramps below are tuned to land on full IR at the switch, and
   // they only run in modes with IR, so GeoColour never meets them.
-  const isNightFallbackActive = (activeLayers.rgb || activeLayers.vis) && solarElevation < 1.5;
+  const isNightFallbackActive = (activeLayers.rgb || activeLayers.vis) && solarElevation < NIGHT_ELEVATION;
   const nightFallbackBase = isNightFallbackActive ? getNightFallbackBase(activeLayers) : null;
   const baseLayer: LayerBlendState['baseLayer'] = baseProduct !== 'composite'
     ? baseProduct

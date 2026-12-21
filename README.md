@@ -32,9 +32,13 @@ is centered on France; the map can be freely panned over Europe and Africa.
 - Independent RGB, VIS (0.6 µm), and IR (10.5 µm) toggles across **7
   visualization modes**: RGB, VIS, IR, RGB+VIS (HD), Sandwich (VIS+IR),
   Cloud-only (RGB+IR), and Hybrid (RGB+VIS+IR)
-- **GeoColour** (GEO button): EUMETSAT's product shown on its own, colour by
-  day, clouds and city lights by night. Once the sun is down, RGB, VIS and
-  RGB+VIS show GeoColour in their place; combinations with IR keep raw IR
+- **GeoColour at night**: once the sun is down at the map centre, RGB, VIS
+  and RGB+VIS show EUMETSAT's GeoColour in their place (clouds and city
+  lights); combinations with IR keep raw IR
+- **Fog** (FOG button): the fog and low clouds RGB (Night Microphysics) shown
+  on its own, from 6 June 2025. It has images at night only and never from
+  10:00 to 13:50 UTC; meanwhile the map, the export and the animation show
+  GeoColour, and say so
 - **Overlays button** ("Calques"), one panel for everything laid over the
   imagery, on any base:
   - **Fire hotspots** (Fire Temperature RGB) with live-adjustable detection

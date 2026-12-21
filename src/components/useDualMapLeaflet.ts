@@ -17,6 +17,9 @@ import {
   getSolarElevation,
   LAYER_FIRETEMP,
   LAYER_GEOCOLOUR,
+  LAYER_FOG,
+  getDrawnBaseProduct,
+  getFogStandInReason,
   LAYER_IR,
   getDrawnOverlays,
   isOverlayAvailableAt,
@@ -259,6 +262,10 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
   }, [fireHotspotMinRedBlueDiff, fireHotspotMinBrightness]);
 
   const solarElevation = getSolarElevation(new Date(displayedTime + 'Z'), viewportCenter.lat, viewportCenter.lng);
+  // Fog stays selected by day and in its daily gap, while GeoColour is drawn: decided from the
+  // time on screen, like the night fallback.
+  const drawnBaseProduct = getDrawnBaseProduct(baseProduct, displayedTime, solarElevation);
+  const fogStandInReason = baseProduct === 'fog' ? getFogStandInReason(displayedTime, solarElevation) : null;
   const {
     isHybridMode,
     isRgbIrMode,
@@ -283,7 +290,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     sandwichOpacity,
     autoReduceVisAtNight,
     solarElevation,
-    baseProduct,
+    baseProduct: drawnBaseProduct,
   });
   const borderStrokeOpacity = Math.max(0, Math.min(1, mapOptions.bordersOpacity));
   const departmentsStrokeOpacity = Math.max(0, Math.min(1, mapOptions.franceDepartmentsOpacity));
@@ -382,9 +389,20 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
         ? 'ir-base-layer-tiles'
         : base === 'geocolour'
           ? 'geocolour-layer-tiles'
-          : 'vis-layer-tiles';
+          : base === 'fog'
+            ? 'fog-layer-tiles'
+            : 'vis-layer-tiles';
+    const layer = base === 'rgb'
+      ? LAYER_RGB
+      : base === 'ir'
+        ? LAYER_IR
+        : base === 'geocolour'
+          ? LAYER_GEOCOLOUR
+          : base === 'fog'
+            ? LAYER_FOG
+            : LAYER_VIS;
     return L.tileLayer.wms(WMS_URL_DIRECT, {
-      layers: base === 'rgb' ? LAYER_RGB : base === 'ir' ? LAYER_IR : base === 'geocolour' ? LAYER_GEOCOLOUR : LAYER_VIS,
+      layers: layer,
       styles: base === 'ir' ? nextIrStyle : '',
       format: 'image/png',
       transparent: true,
@@ -1382,6 +1400,13 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
 
     try {
       const isoTime = new Date(currentTime + 'Z').toISOString();
+      // A fog base is never asked for a time without a fog image (its daily gap, daylight): the
+      // base keeps its frame, and the layer effect rebuilds it as GeoColour once `displayedTime`
+      // has moved. Moved by `setParams`, it would be asked for that time first.
+      const nextSolarElevation = getSolarElevation(new Date(currentTime + 'Z'), viewportCenter.lat, viewportCenter.lng);
+      const baseMoves = baseLayer !== 'fog'
+        || getDrawnBaseProduct(baseProduct, currentTime, nextSolarElevation) === 'fog';
+      const movingBaseLayer = baseMoves ? secondaryBaseLayerRef.current : null;
 
       const applyTime = () => {
         if (cancelled || applied) return;
@@ -1403,7 +1428,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
         // happened to reset it. beginLoadingCycle() is idempotent — safe to call on every time
         // change, including the initial one right after the mount effect already called it.
         beginLoadingCycle();
-        secondaryBaseLayerRef.current?.setParams({ time: isoTime } as any);
+        movingBaseLayer?.setParams({ time: isoTime } as any);
         irFallbackBaseLayerRef.current?.setParams({ time: isoTime, styles: irStyle } as any);
         visOverlayLayerRef.current?.setParams({ time: isoTime } as any);
         irOverlayLayerRef.current?.setParams({ time: isoTime } as any);
@@ -1415,7 +1440,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
       // Only the layers actually on the map: `getTileUrl` reads `layer._map`, and the IR fallback
       // and IR overlay are both added conditionally.
       const layers = [
-        secondaryBaseLayerRef.current,
+        movingBaseLayer,
         irFallbackBaseLayerRef.current,
         visOverlayLayerRef.current,
         irOverlayLayerRef.current,
@@ -1482,8 +1507,16 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     // oxlint-disable-next-line react/set-state-in-effect
     setDisplayedTime(currentTimeRef.current);
     secondaryBaseLayerRef.current?.remove();
+    // `baseLayer` was decided at `displayedTime`; the layer is built at the requested time, which
+    // can be in fog's daily gap while a time switch is still warming up. GeoColour then, as the
+    // next render would decide anyway.
+    const rebuildSolarElevation = getSolarElevation(new Date(currentTimeRef.current + 'Z'), viewportCenter.lat, viewportCenter.lng);
+    const rebuildBase = baseLayer === 'fog'
+      && getDrawnBaseProduct(baseProduct, currentTimeRef.current, rebuildSolarElevation) !== 'fog'
+      ? 'geocolour'
+      : baseLayer;
     // Each layer is bound before it is added, as in the mount effect: addTo starts tiles at once.
-    secondaryBaseLayerRef.current = createSecondaryBaseLayer(baseLayer, isoTime, irStyle);
+    secondaryBaseLayerRef.current = createSecondaryBaseLayer(rebuildBase, isoTime, irStyle);
     const unbindBaseLoading = bindLayerLoading(secondaryBaseLayerRef.current);
     secondaryBaseLayerRef.current.addTo(map2);
 
@@ -1856,6 +1889,8 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
   };
 
   return {
+    drawnBaseProduct,
+    fogStandInReason,
     cityLoadPromiseRef,
     effectiveHybridVisOpacity,
     effectiveSandwichOpacity,

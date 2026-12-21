@@ -19,6 +19,12 @@ import {
   sanitizeOverlays,
   sanitizeOverlayOpacity,
   sanitizeBaseProduct,
+  getFogStandInReason,
+  pickFogLatestTime,
+  getDrawnBaseProduct,
+  getExportKindProduct,
+  LAYER_FOG,
+  NIGHT_ELEVATION,
   getDefaultExportKinds,
   isHdEnhancementActive,
   NO_HD_PREVIEW,
@@ -279,9 +285,11 @@ describe('getDefaultExportKinds', () => {
 
 describe('base products', () => {
   it('reads anything unknown as the composite', () => {
-    expect(sanitizeBaseProduct('geocolour')).toBe('geocolour');
+    // GeoColour is no longer picked: old links and storage that name it get the composite.
+    expect(sanitizeBaseProduct('geocolour')).toBe('composite');
     expect(sanitizeBaseProduct('composite')).toBe('composite');
-    for (const value of [undefined, null, '', 'fog', 42, {}, ['geocolour']]) {
+    expect(sanitizeBaseProduct('fog')).toBe('fog');
+    for (const value of [undefined, null, '', 'dust', 42, {}, ['geocolour']]) {
       expect(sanitizeBaseProduct(value), JSON.stringify(value)).toBe('composite');
     }
   });
@@ -292,7 +300,7 @@ describe('base products', () => {
     expect(getRenderedLayers(layers, 'geocolour')).toEqual(NO_LAYERS);
   });
 
-  it('shows GeoColour alone, day and night, whatever layers were selected', () => {
+  it('shows GeoColour alone where it stands in for fog, whatever layers were selected', () => {
     for (const solarElevation of [40, 0, -30]) {
       const state = computeLayerBlendState({
         activeLayers: { rgb: true, vis: true, ir: true },
@@ -312,10 +320,65 @@ describe('base products', () => {
     }
   });
 
-  it('exports GeoColour as its own kind, and only that', () => {
-    expect(getAvailableExportKindsFromLayers({ rgb: true, vis: true, ir: false }, 'geocolour')).toEqual(['geocolour']);
-    expect(getDefaultExportKinds(NO_LAYERS, true, 'geocolour')).toEqual(['geocolour']);
+  it('exports fog as its own kind, and only that', () => {
+    expect(getAvailableExportKindsFromLayers({ rgb: true, vis: true, ir: false }, 'fog')).toEqual(['fog']);
+    expect(getDefaultExportKinds(NO_LAYERS, true, 'fog')).toEqual(['fog']);
     expect(getAvailableExportKindsFromLayers({ rgb: true, vis: true, ir: false })).toEqual(['vis', 'rgb', 'hd']);
+  });
+});
+
+describe('fog', () => {
+  const NIGHT = -20;
+
+  // Checked on the server: no image from 10:00 to 13:50 UTC (10:00 answers with 09:50's), none
+  // before 2025-06-06 18:40.
+  it('has an image only at night, outside its daily gap and after its first one', () => {
+    expect(getFogStandInReason('2026-12-20T09:50', NIGHT)).toBeNull();
+    expect(getFogStandInReason('2026-12-20T10:00', NIGHT)).toBe('unpublished');
+    expect(getFogStandInReason('2026-12-20T13:50', NIGHT)).toBe('unpublished');
+    expect(getFogStandInReason('2026-12-20T14:00', NIGHT)).toBeNull();
+    expect(getFogStandInReason('2026-12-20T14:00:00.000Z', NIGHT)).toBeNull();
+    expect(getFogStandInReason('2025-06-06T18:30', NIGHT)).toBe('unpublished');
+    expect(getFogStandInReason('2025-06-06T18:40', NIGHT)).toBeNull();
+    // The night fallback's threshold, at the map centre.
+    expect(getFogStandInReason('2026-12-20T21:00', NIGHT_ELEVATION)).toBe('day');
+    expect(getFogStandInReason('2026-12-20T21:00', NIGHT_ELEVATION - 0.1)).toBeNull();
+  });
+
+  it('stays selected and draws GeoColour while it has no image', () => {
+    expect(getDrawnBaseProduct('fog', '2026-12-20T21:00', NIGHT)).toBe('fog');
+    expect(getDrawnBaseProduct('fog', '2026-12-20T12:00', NIGHT)).toBe('geocolour');
+    expect(getDrawnBaseProduct('fog', '2026-12-20T21:00', 30)).toBe('geocolour');
+    expect(getDrawnBaseProduct('composite', '2026-12-20T12:00', NIGHT)).toBe('composite');
+  });
+
+  // Probing fog alone held "Dernier" on 09:50 until about 14:30 wherever the centre was dark at
+  // 09:50, while GeoColour had every slot in between.
+  it('lets "Dernier" move on GeoColour while fog has no image', () => {
+    const drawnAtNight = (time: string) => getDrawnBaseProduct('fog', time, NIGHT) === 'fog';
+    // Others (GeoColour among them) at 10:20, in fog's gap: GeoColour shows there, it stands.
+    expect(pickFogLatestTime('2026-12-20T10:20', '2026-12-20T09:50', drawnAtNight)).toBe('2026-12-20T10:20');
+    // At night outside the gap, fog's own latest time caps it.
+    expect(pickFogLatestTime('2026-12-20T03:20', '2026-12-20T03:10', drawnAtNight)).toBe('2026-12-20T03:10');
+    expect(pickFogLatestTime('2026-12-20T03:10', '2026-12-20T03:20', drawnAtNight)).toBe('2026-12-20T03:10');
+    // By day, fog is not drawn anywhere: the others' time stands.
+    expect(pickFogLatestTime('2026-12-20T15:00', '2026-12-20T14:50', () => false)).toBe('2026-12-20T15:00');
+  });
+
+  it('is drawn alone and probed alone, and exported as its own kind', () => {
+    const state = computeLayerBlendState({
+      activeLayers: { rgb: true, vis: true, ir: false },
+      rgbHdOpacity: 0.5,
+      sandwichOpacity: 0.4,
+      autoReduceVisAtNight: true,
+      solarElevation: NIGHT,
+      baseProduct: 'fog',
+    });
+    expect(state.baseLayer).toBe('fog');
+    expect(state.nightFallbackBase).toBeNull();
+    expect(getRenderedWmsLayers({ activeLayers: NO_LAYERS, blendState: state, fireHotspotEnabled: false })).toEqual([LAYER_FOG]);
+    expect(getAvailableExportKindsFromLayers({ rgb: true, vis: true, ir: false }, 'fog')).toEqual(['fog']);
+    expect(getExportKindProduct('fog')).toBe('fog');
   });
 });
 

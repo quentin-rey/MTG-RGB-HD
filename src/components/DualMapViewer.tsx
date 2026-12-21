@@ -10,6 +10,10 @@ import {
   DEFAULT_ACTIVE_LAYERS,
   DEFAULT_BASE_PRODUCT,
   fetchVerifiedLatestAvailableTime,
+  fetchVerifiedFogLatestAvailableTime,
+  getSolarElevation,
+  LAYER_FOG,
+  LAYER_GEOCOLOUR,
   getAvailableExportKindsFromLayers,
   getDefaultExportKinds,
   getExportFileBaseName,
@@ -27,6 +31,7 @@ import {
   sanitizeOverlayOpacity,
   type OverlayOpacity,
   getDrawnOverlays,
+  getDrawnBaseProduct,
   type OverlayId,
   sanitizeMapOptions,
   sanitizeUtcDateValue,
@@ -416,7 +421,7 @@ function normalizeCustomDaySteps(startStep: number, endStep: number, dayMaxStep:
 }
 
 function getAnimationExportKind(layers: ActiveLayers, baseProduct: BaseProduct): ExportKind {
-  if (baseProduct === 'geocolour') return 'geocolour';
+  if (baseProduct === 'fog') return 'fog';
   if (layers.rgb && layers.vis && layers.ir) return 'hybrid';
   if (layers.rgb && layers.vis) return 'hd';
   if (layers.vis && layers.ir) return 'sandwich';
@@ -491,7 +496,7 @@ export default function DualMapViewer() {
     hd: false,
     sandwich: false,
     hybrid: false,
-    geocolour: false,
+    fog: false,
   });
   const [exportFormat, setExportFormat] = useState<StillImageFormat>('png');
   const [exportResolution, setExportResolution] = useState<1920 | 2560 | 4096>(4096);
@@ -979,6 +984,7 @@ export default function DualMapViewer() {
 
   const {
     cityLoadPromiseRef,
+    fogStandInReason,
     effectiveHybridVisOpacity,
     effectiveSandwichOpacity,
     getVisibleCities,
@@ -1028,12 +1034,28 @@ export default function DualMapViewer() {
       sandwichOpacity,
       autoReduceVisAtNight,
       solarElevation,
-      baseProduct,
+      // Fog without an image at this time is not fetched: GeoColour is, and is probed instead.
+      baseProduct: getDrawnBaseProduct(baseProduct, currentTime, solarElevation),
     }),
     fireHotspotEnabled,
     overlays: drawnOverlays,
   });
   const renderedWmsLayersKey = [...renderedWmsLayers].sort().join(',');
+  // What the freshness probe checks. With fog, GeoColour and fog both, whichever is drawn now:
+  // see `pickFogLatestTime`. The key then stays put when fog and GeoColour take turns.
+  const probeLayers = baseProduct === 'fog'
+    ? [...new Set([...renderedWmsLayers, LAYER_FOG, LAYER_GEOCOLOUR])]
+    : renderedWmsLayers;
+  const probeLayersKey = [...probeLayers].sort().join(',');
+  const isFogDrawnAt = (time: string) => {
+    const center = map2Instance.current?.getCenter();
+    // Without a map yet, assume fog is drawn: its own latest time then caps the result.
+    if (!center) return true;
+    return getDrawnBaseProduct('fog', time, getSolarElevation(new Date(time + 'Z'), center.lat, center.lng)) === 'fog';
+  };
+  const probeLatest = (layers: string[]) => (baseProduct === 'fog'
+    ? fetchVerifiedFogLatestAvailableTime(layers, isFogDrawnAt)
+    : fetchVerifiedLatestAvailableTime(layers));
 
   // Keeps `latestAvailableTime` current. Deliberately NOT a plain setInterval on its own:
   // browsers throttle timers hard in a backgrounded tab, and "came back to the app after two
@@ -1041,20 +1063,20 @@ export default function DualMapViewer() {
   // part that actually matters, with the interval covering a tab left open in the foreground.
   // MTG publishes every 10 minutes; probing every 5 keeps the badge honest without being chatty
   // (one small scoped GetCapabilities per rendered layer, no GetMap traffic).
-  const previousRenderedLayersKeyRef = useRef(renderedWmsLayersKey);
+  const previousRenderedLayersKeyRef = useRef(probeLayersKey);
   useEffect(() => {
     // Bringing a laggier layer into view (enabling IR, or dusk switching the base to it) can
     // legitimately move the verified latest *backwards*; that first probe after a layer-set
     // change is therefore allowed to lower the value. Within a stable layer set it is not, since
     // a regression there could only be noise.
-    const layerSetChanged = previousRenderedLayersKeyRef.current !== renderedWmsLayersKey;
-    previousRenderedLayersKeyRef.current = renderedWmsLayersKey;
+    const layerSetChanged = previousRenderedLayersKeyRef.current !== probeLayersKey;
+    previousRenderedLayersKeyRef.current = probeLayersKey;
 
     let cancelled = false;
-    const layers = renderedWmsLayersKey ? renderedWmsLayersKey.split(',') : [];
+    const layers = probeLayersKey ? probeLayersKey.split(',') : [];
 
     const refreshLatest = async (mayGoBackwards: boolean) => {
-      const probe = await fetchVerifiedLatestAvailableTime(layers);
+      const probe = await probeLatest(layers);
       if (cancelled) return;
       // Unverified results are dropped outright rather than stored (issue #55). An unverified
       // result is the plain now−20min heuristic, whose fixed buffer is regularly shorter than
@@ -1078,7 +1100,10 @@ export default function DualMapViewer() {
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [renderedWmsLayersKey]);
+    // `probeLatest` only changes with the product, which changes the key; it reads the map centre
+    // from a ref when it runs.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [probeLayersKey]);
 
 
   const applyHdSliderChange = (apply: () => void) => {
@@ -1192,7 +1217,7 @@ export default function DualMapViewer() {
     if (isJumpingToLatest) return;
     setIsJumpingToLatest(true);
     try {
-      const probe = await fetchVerifiedLatestAvailableTime(renderedWmsLayers);
+      const probe = await probeLatest(probeLayers);
       // An unverified probe is the bare heuristic, which can name a slot some rendered layer does
       // not have — jumping there is precisely the desync of issue #55. Fall back to the last
       // verified value we already hold instead; it is guaranteed good, only possibly a little old.
@@ -1244,7 +1269,7 @@ export default function DualMapViewer() {
     if (hadRestoredCurrentTimeRef.current && !shouldFollowLatestOnMount) return;
     let cancelled = false;
     setIsJumpingToLatest(true);
-    fetchVerifiedLatestAvailableTime(renderedWmsLayers)
+    probeLatest(probeLayers)
       .then((probe) => {
         if (cancelled) return;
         // Same rule as everywhere else (#55): only a verified time is safe to render. If the
@@ -1978,7 +2003,7 @@ export default function DualMapViewer() {
       hd: defaultKinds.includes('hd'),
       sandwich: defaultKinds.includes('sandwich'),
       hybrid: defaultKinds.includes('hybrid'),
-      geocolour: defaultKinds.includes('geocolour'),
+      fog: defaultKinds.includes('fog'),
     };
     setSelectedExports(nextSelection);
     setIsExportModalOpen(true);
@@ -2397,7 +2422,7 @@ export default function DualMapViewer() {
         <div className="w-full h-full relative z-0">
           <div className="absolute top-4 left-4 right-4 z-[400] flex flex-col gap-2 pointer-events-none">
           <div className="flex flex-wrap items-start gap-2">
-          <Map2TitleBadge activeLayers={renderedLayers} baseProduct={baseProduct} nightFallbackBase={nightFallbackBase} t={t} theme={resolvedTheme} />
+          <Map2TitleBadge activeLayers={renderedLayers} baseProduct={baseProduct} nightFallbackBase={nightFallbackBase} fogStandInReason={fogStandInReason} t={t} theme={resolvedTheme} />
 
           <Map2ControlBar
             isLocked={isMapLocked}
@@ -2675,6 +2700,7 @@ export default function DualMapViewer() {
         hdEnhanceEnabled={isHdActive}
         isExporting={isExporting}
         isNightFallbackActive={nightFallbackBase !== null}
+        isFogStandInActive={fogStandInReason !== null}
         isOpen={isExportModalOpen}
         isPreviewLoading={isPreviewLoading}
         onClose={closeExportModal}
