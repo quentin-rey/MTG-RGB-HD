@@ -94,6 +94,13 @@
   hide the clouds under it. Lightning starts at 100 %. Before its first image the box is disabled and
   says from when data exist. A new overlay adds a section here, not a button.
 
+- **Adjustments at night.** When GeoColour stands in (`nightFallbackBase ===
+  'geocolour'`: RGB, VIS or RGB+VIS with the sun below 1.5° at the map
+  centre), `Map2ControlBar` hands `AdjustmentsPanel` `NO_LAYERS`: no RGB, VIS
+  or HD control acts on a published image. One line says why and that they
+  come back at sunrise; the values are kept. With IR, VIS still lies over the
+  raw IR base and keeps its controls.
+
 - **The night badge** under the title says which stand-in the map shows once
   the sun is down: "Nuit : affiché en GeoColour" without IR, "Nuit : affiché en
   IR 10.5" with it (`Map2TitleBadge`, from `nightFallbackBase`). The export

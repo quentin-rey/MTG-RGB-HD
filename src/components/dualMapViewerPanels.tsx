@@ -18,6 +18,7 @@ import {
   OVERLAY_IDS,
   OVERLAYS,
   type OverlayId,
+  NO_LAYERS,
   type OverlayOpacity,
   ADJUSTMENT_LIMITS,
   sanitizeOverlays,
@@ -1195,6 +1196,11 @@ function OverlayLegend(props: {
 type AdjustmentsPanelProps = {
   activeLayers: ActiveLayers;
   adjustmentsRef: React.RefObject<HTMLDivElement | null>;
+  /**
+   * At night without IR the map shows GeoColour as published: nothing for RGB or VIS acts on
+   * it, so those controls go, with one line saying why (rule 2).
+   */
+  isGeocolourNight: boolean;
   autoReduceVisAtNight: boolean;
   effectiveHybridVisOpacity: number;
   effectiveSandwichOpacity: number;
@@ -1246,6 +1252,7 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
   const {
     activeLayers,
     adjustmentsRef,
+    isGeocolourNight,
     autoReduceVisAtNight,
     effectiveHybridVisOpacity,
     effectiveSandwichOpacity,
@@ -1404,6 +1411,12 @@ export function AdjustmentsPanel(props: AdjustmentsPanelProps) {
                 </div>
               )}
             </div>
+
+            {isGeocolourNight && (
+              <p className={`text-[11px] leading-relaxed ${themedClass(isLight, 'text-slate-500', 'text-slate-400')}`} data-testid="adjustments-night-hint">
+                {t('adjustmentsNightGeocolourHint')}
+              </p>
+            )}
 
             {activeLayers.vis && (
               <div>
@@ -2749,6 +2762,8 @@ type Map2ControlBarProps = {
   /** True while an animation covers the map: the bar is unreachable rather than merely unseen. */
   isLocked: boolean;
   adjustmentsRef: React.RefObject<HTMLDivElement | null>;
+  /** GeoColour stands in for the composite tonight: see `AdjustmentsPanel`. */
+  isGeocolourNight: boolean;
   autoReduceVisAtNight: boolean;
   effectiveHybridVisOpacity: number;
   effectiveSandwichOpacity: number;
@@ -2822,6 +2837,7 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
     onBaseProductChange,
     isLocked,
     adjustmentsRef,
+    isGeocolourNight,
     autoReduceVisAtNight,
     effectiveHybridVisOpacity,
     effectiveSandwichOpacity,
@@ -2981,7 +2997,8 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
       </div>
 
       <AdjustmentsPanel
-        activeLayers={renderedLayers}
+        activeLayers={isGeocolourNight ? NO_LAYERS : renderedLayers}
+        isGeocolourNight={isGeocolourNight}
         adjustmentsRef={adjustmentsRef}
         autoReduceVisAtNight={autoReduceVisAtNight}
         effectiveHybridVisOpacity={effectiveHybridVisOpacity}

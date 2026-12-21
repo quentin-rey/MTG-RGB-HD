@@ -2426,6 +2426,7 @@ export default function DualMapViewer() {
 
           <Map2ControlBar
             isLocked={isMapLocked}
+            isGeocolourNight={nightFallbackBase === 'geocolour'}
             activeLayers={activeLayers}
             baseProduct={baseProduct}
             renderedLayers={renderedLayers}

@@ -88,3 +88,25 @@ test('an animation across dusk switches to GeoColour after sunset', async ({ pag
   expect([...layers].sort(), JSON.stringify(frames)).toEqual([GEOCOLOUR, RGB, VIS].sort());
   expect(frames.every((request) => request.format === 'image/vnd.jpeg-png'), JSON.stringify(frames)).toBe(true);
 });
+
+// Rule 2: under GeoColour at night nothing for RGB or VIS acts, so those controls go, with a
+// line saying why. With IR, VIS still lies over the raw IR base and keeps its controls.
+test('at night without IR the RGB and VIS adjustments give way to one hint line', async ({ page }) => {
+  await open(page, { currentTime: '2026-12-19T22:00', activeLayers: { rgb: true, vis: true, ir: false } });
+  await page.getByTitle("Ajustements d'image").click();
+  await expect(page.getByTestId('adjustments-night-hint')).toBeVisible();
+  for (const label of ['Saturation Couleurs (RGB)', 'Contraste VIS (Nuages)']) {
+    await expect(page.getByLabel(label, { exact: true })).toHaveCount(0);
+  }
+  await expect(page.getByLabel('Frontières')).toBeVisible();
+
+  await page.goto(viewLink({ ...VIEW, currentTime: '2026-12-19T12:00', activeLayers: { rgb: true, vis: true, ir: false } }));
+  await page.getByTitle("Ajustements d'image").click();
+  await expect(page.getByTestId('adjustments-night-hint')).toHaveCount(0);
+  await expect(page.getByLabel('Saturation Couleurs (RGB)', { exact: true })).toBeVisible();
+
+  await page.goto(viewLink({ ...VIEW, currentTime: '2026-12-19T22:00', activeLayers: { rgb: false, vis: true, ir: true } }));
+  await page.getByTitle("Ajustements d'image").click();
+  await expect(page.getByTestId('adjustments-night-hint')).toHaveCount(0);
+  await expect(page.getByLabel('Contraste VIS (Nuages)', { exact: true })).toBeVisible();
+});
