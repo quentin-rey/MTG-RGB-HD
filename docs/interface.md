@@ -26,7 +26,7 @@
   control bar opening its two panels. Pure props-in, callbacks-out — no state
   of their own beyond local UI concerns.
   Two different panel shapes coexist on purpose:
-  - **Centered `fixed inset-0` modals** (Info/Help/Export/FireHotspot/
+  - **Centered `fixed inset-0` modals** (Info/Help/Export/PlaybackExit/
     HeaderOverflow): a small always-visible trigger button plus a separate
     overlay component rendered at `DualMapViewer.tsx`'s root (not nested
     inside the trigger's own subtree), with the panel's ref (from
@@ -129,7 +129,7 @@ level, with the button group forced to `w-full` on mobile so its own
 `flex-wrap` has a width to wrap against. Don't reintroduce `shrink-0` alone on
 that group without `flex-wrap` actually being able to trigger, or controls
 silently overflow off-screen on narrow phones (this happened before: the
-Animation/Download buttons were unreachable on iPhone).
+Export button was unreachable on iPhone).
 
 `AdjustmentsPanel`'s and `OverlaysPanel`'s dropdowns have no positioned
 wrapper of their own: they resolve against `Map2ControlBar`'s shared
@@ -152,15 +152,14 @@ On mobile (`<sm`), the header's language switch, theme switch, and
 Help/Info buttons are hidden (`hidden sm:flex`) and replaced by a single
 `HeaderOverflowButton` (a wrench icon) that opens `HeaderOverflowMenu`, a
 centered modal with the same controls — this is what keeps the mobile header
-down to two rows (logo+wrench / Share+Animation+Download) instead of three.
+down to two rows (logo+wrench / Share+Export) instead of three.
 Desktop (`sm:` and up) still renders the switches and `HeaderInfoButton`
 inline as before; `HeaderOverflowButton` is `sm:hidden` so both never show
 at once. That row is `justify-center` on mobile (`sm:justify-end` on
 desktop) so it stays centered under the logo instead of drifting to one
 edge once it wraps onto its own line.
 
-Icon-only buttons that are visible on mobile (the wrench, Share/Animation/
-Download, the adjustments gear, and inside `HeaderOverflowMenu`) are sized
+Icon-only buttons that are visible on mobile (the wrench, Share, Export, the adjustments gear, and inside `HeaderOverflowMenu`) are sized
 `w-11 h-11` (44px, Apple's HIG minimum touch target) there, shrinking back
 to their original ~36px (`sm:w-8/9 sm:h-8/9`) on desktop where a mouse
 doesn't need the extra hit area. `HeaderInfoButton`'s Help/Info buttons stay

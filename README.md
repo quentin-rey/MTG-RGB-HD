@@ -100,6 +100,8 @@ loads none of it.
 - Every layer on screen is requested at a timestamp verified to exist for all
   of them, so RGB, VIS and IR always show the same instant even when they
   publish at different delays
+- **Installable**: the app installs from the browser and starts without
+  network. The imagery is never kept, so new images need a connection
 - Light/Dark/Auto theme, bilingual FR/EN interface, mobile-responsive layout
 - **Keyboard shortcuts**:
 
@@ -127,9 +129,9 @@ loads none of it.
 | --- | --- |
 | **Frontend** | React 19 + TypeScript (strict mode) |
 | **Build** | Vite 8 (Rolldown-based bundler) |
-| **Server** | Express (Vite middleware in dev, static + SPA fallback in production) |
+| **Server** | Express (Vite middleware in dev, static files in production) |
 | **Maps** | Leaflet (WMS tile layers), driven imperatively — no react-leaflet |
-| **Export** | JSZip + file-saver + Canvas API + gifenc (GIF encoding) + MediaRecorder (WebM video) |
+| **Export** | JSZip + file-saver + Canvas API + gifenc (GIF encoding) + WebCodecs (WebM video, MediaRecorder where it is missing) |
 | **Styling** | Tailwind CSS v4 (`@tailwindcss/vite`, no config file) |
 | **Icons** | Lucide Icons |
 | **Scripting** | Playwright (headless-browser-driven exports, see [Scripted Exports](#scripted-exports-no-ui)) |
@@ -191,18 +193,18 @@ directly from EUMETSAT's public WMS endpoint, and all state lives client-side
 
 ### Continuous integration
 
-Every pull request must pass two required checks before it can be merged:
+Every pull request must pass three required checks before it can be merged:
 
 | Check | What it does |
 | --- | --- |
 | `lint` | `npm run lint`: `tsc --noEmit` (strict type checking), then `oxlint` (React hook dependencies, unused code); then `npm test` |
 | `build` | `npm run build`, then boots the built server and verifies it answers with the built page |
+| `e2e` | `npm run test:e2e`: the Playwright tests, in Chromium and WebKit |
 
 The `build` check exists because type checking sees none of the bundler's
 module resolution, the Vite plugins or the asset pipeline — and because a
 server can build cleanly and still die on startup, which has happened here
-before. A third job, `e2e`, runs `npm run test:e2e` in Chromium and WebKit.
-Pushes to `main` additionally deploy to GitHub Pages.
+before. Pushes to `main` additionally deploy to GitHub Pages.
 
 ---
 
@@ -303,6 +305,15 @@ that *increases* file size, so it's not a size-reduction lever.
 | **VIS 0.6 µm** | 0.64 µm | Cloud detection, daytime detail | ~0.5 km (HRFI) |
 | **IR 10.5 µm** | 10.5 µm | Cloud-top temperature, night analysis | ~1 km (HRFI) |
 | **Fire Temperature RGB** | 3.8 / 2.2 / 1.6 µm composite | Wildfire detection and intensity | ~0.5 km |
+
+### Other EUMETSAT Products
+
+| Product | Use Case | Available |
+| --- | --- | --- |
+| **GeoColour** | Night stand-in for RGB, VIS and RGB+VIS: clouds and city lights | Shown by itself at night, and when fog has no image |
+| **Fog** (Night Microphysics RGB) | Fog and low clouds | From 6 June 2025, at night, never from 10:00 to 13:50 UTC |
+| **Rain** (H SAF H40B) | Rain rate in mm/h, from infrared and microwave passes | From 23 July 2026 |
+| **Lightning** (Lightning Imager) | Flashes per 2 km pixel over 5 minutes | From 30 May 2025 |
 
 For technical documentation, see:
 
