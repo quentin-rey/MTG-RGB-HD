@@ -44,11 +44,16 @@ usually one 10-minute step earlier than without it. If `h40b` stops being
 published, the latest time stops with it while rain is on; switching rain off
 lets it move again.
 
-Fog is probed only while it is drawn (`getDrawnBaseProduct`), GeoColour
-otherwise. Where the sun stays down all day (far north in winter), fog is
-drawn up to 09:50 UTC and its next image is 14:00: with fog selected there,
-"Dernier" holds at 09:50 until the 14:00 image is published (about 14:30 UTC),
-then jumps. Moving the time into the gap by hand shows GeoColour.
+With fog selected, the probe checks GeoColour and fog together
+(`fetchVerifiedFogLatestAvailableTime`). The latest time of the other layers,
+GeoColour among them, stands where fog has no image at that time (day at the
+map centre, or 10:00 to 13:50 UTC), since GeoColour is what shows there;
+otherwise fog's own latest time caps it (`pickFogLatestTime`). Probing fog
+alone held "Dernier" on 09:50 until the 14:00 image came out, about 14:30,
+wherever the map centre was still dark at 09:50 (Iceland or northern
+Scandinavia in winter, the western edge of the disk in the early morning).
+The probe key lists both layers, so fog and GeoColour taking turns is not a
+layer-set change.
 
 Monotonicity is scoped to a stable layer set: bringing a laggier layer into
 view may legitimately move the verified latest backwards, so the first probe

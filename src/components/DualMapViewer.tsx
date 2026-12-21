@@ -10,6 +10,10 @@ import {
   DEFAULT_ACTIVE_LAYERS,
   DEFAULT_BASE_PRODUCT,
   fetchVerifiedLatestAvailableTime,
+  fetchVerifiedFogLatestAvailableTime,
+  getSolarElevation,
+  LAYER_FOG,
+  LAYER_GEOCOLOUR,
   getAvailableExportKindsFromLayers,
   getDefaultExportKinds,
   getExportFileBaseName,
@@ -1037,6 +1041,21 @@ export default function DualMapViewer() {
     overlays: drawnOverlays,
   });
   const renderedWmsLayersKey = [...renderedWmsLayers].sort().join(',');
+  // What the freshness probe checks. With fog, GeoColour and fog both, whichever is drawn now:
+  // see `pickFogLatestTime`. The key then stays put when fog and GeoColour take turns.
+  const probeLayers = baseProduct === 'fog'
+    ? [...new Set([...renderedWmsLayers, LAYER_FOG, LAYER_GEOCOLOUR])]
+    : renderedWmsLayers;
+  const probeLayersKey = [...probeLayers].sort().join(',');
+  const isFogDrawnAt = (time: string) => {
+    const center = map2Instance.current?.getCenter();
+    // Without a map yet, assume fog is drawn: its own latest time then caps the result.
+    if (!center) return true;
+    return getDrawnBaseProduct('fog', time, getSolarElevation(new Date(time + 'Z'), center.lat, center.lng)) === 'fog';
+  };
+  const probeLatest = (layers: string[]) => (baseProduct === 'fog'
+    ? fetchVerifiedFogLatestAvailableTime(layers, isFogDrawnAt)
+    : fetchVerifiedLatestAvailableTime(layers));
 
   // Keeps `latestAvailableTime` current. Deliberately NOT a plain setInterval on its own:
   // browsers throttle timers hard in a backgrounded tab, and "came back to the app after two
@@ -1044,20 +1063,20 @@ export default function DualMapViewer() {
   // part that actually matters, with the interval covering a tab left open in the foreground.
   // MTG publishes every 10 minutes; probing every 5 keeps the badge honest without being chatty
   // (one small scoped GetCapabilities per rendered layer, no GetMap traffic).
-  const previousRenderedLayersKeyRef = useRef(renderedWmsLayersKey);
+  const previousRenderedLayersKeyRef = useRef(probeLayersKey);
   useEffect(() => {
     // Bringing a laggier layer into view (enabling IR, or dusk switching the base to it) can
     // legitimately move the verified latest *backwards*; that first probe after a layer-set
     // change is therefore allowed to lower the value. Within a stable layer set it is not, since
     // a regression there could only be noise.
-    const layerSetChanged = previousRenderedLayersKeyRef.current !== renderedWmsLayersKey;
-    previousRenderedLayersKeyRef.current = renderedWmsLayersKey;
+    const layerSetChanged = previousRenderedLayersKeyRef.current !== probeLayersKey;
+    previousRenderedLayersKeyRef.current = probeLayersKey;
 
     let cancelled = false;
-    const layers = renderedWmsLayersKey ? renderedWmsLayersKey.split(',') : [];
+    const layers = probeLayersKey ? probeLayersKey.split(',') : [];
 
     const refreshLatest = async (mayGoBackwards: boolean) => {
-      const probe = await fetchVerifiedLatestAvailableTime(layers);
+      const probe = await probeLatest(layers);
       if (cancelled) return;
       // Unverified results are dropped outright rather than stored (issue #55). An unverified
       // result is the plain now−20min heuristic, whose fixed buffer is regularly shorter than
@@ -1081,7 +1100,10 @@ export default function DualMapViewer() {
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [renderedWmsLayersKey]);
+    // `probeLatest` only changes with the product, which changes the key; it reads the map centre
+    // from a ref when it runs.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [probeLayersKey]);
 
 
   const applyHdSliderChange = (apply: () => void) => {
@@ -1195,7 +1217,7 @@ export default function DualMapViewer() {
     if (isJumpingToLatest) return;
     setIsJumpingToLatest(true);
     try {
-      const probe = await fetchVerifiedLatestAvailableTime(renderedWmsLayers);
+      const probe = await probeLatest(probeLayers);
       // An unverified probe is the bare heuristic, which can name a slot some rendered layer does
       // not have — jumping there is precisely the desync of issue #55. Fall back to the last
       // verified value we already hold instead; it is guaranteed good, only possibly a little old.
@@ -1247,7 +1269,7 @@ export default function DualMapViewer() {
     if (hadRestoredCurrentTimeRef.current && !shouldFollowLatestOnMount) return;
     let cancelled = false;
     setIsJumpingToLatest(true);
-    fetchVerifiedLatestAvailableTime(renderedWmsLayers)
+    probeLatest(probeLayers)
       .then((probe) => {
         if (cancelled) return;
         // Same rule as everywhere else (#55): only a verified time is safe to render. If the

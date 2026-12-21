@@ -20,6 +20,7 @@ import {
   sanitizeOverlayOpacity,
   sanitizeBaseProduct,
   getFogStandInReason,
+  pickFogLatestTime,
   getDrawnBaseProduct,
   getExportKindProduct,
   LAYER_FOG,
@@ -349,6 +350,19 @@ describe('fog', () => {
     expect(getDrawnBaseProduct('fog', '2026-12-20T12:00', NIGHT)).toBe('geocolour');
     expect(getDrawnBaseProduct('fog', '2026-12-20T21:00', 30)).toBe('geocolour');
     expect(getDrawnBaseProduct('composite', '2026-12-20T12:00', NIGHT)).toBe('composite');
+  });
+
+  // Probing fog alone held "Dernier" on 09:50 until about 14:30 wherever the centre was dark at
+  // 09:50, while GeoColour had every slot in between.
+  it('lets "Dernier" move on GeoColour while fog has no image', () => {
+    const drawnAtNight = (time: string) => getDrawnBaseProduct('fog', time, NIGHT) === 'fog';
+    // Others (GeoColour among them) at 10:20, in fog's gap: GeoColour shows there, it stands.
+    expect(pickFogLatestTime('2026-12-20T10:20', '2026-12-20T09:50', drawnAtNight)).toBe('2026-12-20T10:20');
+    // At night outside the gap, fog's own latest time caps it.
+    expect(pickFogLatestTime('2026-12-20T03:20', '2026-12-20T03:10', drawnAtNight)).toBe('2026-12-20T03:10');
+    expect(pickFogLatestTime('2026-12-20T03:10', '2026-12-20T03:20', drawnAtNight)).toBe('2026-12-20T03:10');
+    // By day, fog is not drawn anywhere: the others' time stands.
+    expect(pickFogLatestTime('2026-12-20T15:00', '2026-12-20T14:50', () => false)).toBe('2026-12-20T15:00');
   });
 
   it('is drawn alone and probed alone, and exported as its own kind', () => {

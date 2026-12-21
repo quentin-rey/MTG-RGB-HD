@@ -651,6 +651,33 @@ export async function fetchVerifiedLatestAvailableTime(layers: string[]): Promis
   }
 }
 
+/**
+ * The latest time for a fog view, from the latest time of the other probed layers (GeoColour
+ * among them) and fog's own. Fog has no image by day or from 10:00 to 13:50 UTC, and GeoColour
+ * shows then: where fog is not drawn at the others' latest time, that time stands. Probing fog
+ * alone held "Dernier" on 09:50 until the 14:00 image came out, about 14:30, wherever the map
+ * centre was still dark at 09:50, while GeoColour had every slot in between.
+ */
+export function pickFogLatestTime(othersLatest: string, fogLatest: string, isFogDrawnAt: (time: string) => boolean): string {
+  if (!isFogDrawnAt(othersLatest)) return othersLatest;
+  return fogLatest < othersLatest ? fogLatest : othersLatest;
+}
+
+/** `fetchVerifiedLatestAvailableTime` for a fog view: see `pickFogLatestTime`. */
+export async function fetchVerifiedFogLatestAvailableTime(
+  otherLayers: string[],
+  isFogDrawnAt: (time: string) => boolean,
+): Promise<LatestAvailableProbe> {
+  const others = otherLayers.filter((layer) => layer !== LAYER_FOG && layer !== LAYER_GEOCOLOUR);
+  const [withGeocolour, fog] = await Promise.all([
+    fetchVerifiedLatestAvailableTime([...others, LAYER_GEOCOLOUR]),
+    fetchVerifiedLatestAvailableTime([LAYER_FOG]),
+  ]);
+  if (!withGeocolour.verified || !isFogDrawnAt(withGeocolour.time)) return withGeocolour;
+  if (!fog.verified) return { time: withGeocolour.time, verified: false };
+  return { time: pickFogLatestTime(withGeocolour.time, fog.time, isFogDrawnAt), verified: true };
+}
+
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
 const toDegrees = (radians: number) => (radians * 180) / Math.PI;
