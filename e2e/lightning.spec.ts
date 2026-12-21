@@ -67,6 +67,16 @@ test('before its first image, lightning is neither asked for nor offered', async
   expect(lightningRequests(wms)).toHaveLength(0);
 });
 
+// Stepping across the first image: the map shows the older time until the new one is ready, and
+// lightning must not be asked for that older time meanwhile.
+test('stepping past its first image, lightning is only asked for times that have one', async ({ page }) => {
+  const wms = await open(page, { currentTime: '2025-05-30T14:50', overlays: ['lightning'], activeLayers: { rgb: true, vis: false, ir: false } });
+  await page.getByRole('button', { name: '+10m', exact: true }).click();
+  await expect(page.locator('.overlay-lightning-layer-tiles .leaflet-tile-loaded').first()).toBeVisible();
+  const times = [...new Set(lightningRequests(wms).map((request) => request.time))];
+  expect(times).toEqual(['2025-05-30T15:00:00.000Z']);
+});
+
 test('the export and the animation fetch lightning as a transparent PNG', async ({ page }) => {
   const wms = await open(page, {
     currentTime: '2026-12-19T12:00',

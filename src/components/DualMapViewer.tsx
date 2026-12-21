@@ -956,6 +956,7 @@ export default function DualMapViewer() {
   }, [playbackRange.date, playbackRange.startStep, playbackRange.endStep]);
 
   // Before an overlay's first image, nothing is drawn or fetched for it (see `OverlayDefinition`).
+  // What the freshness probe checks; the map decides from the time it shows (useDualMapLeaflet).
   const drawnOverlays = getDrawnOverlays(overlays, currentTime);
 
   const {
@@ -980,7 +981,7 @@ export default function DualMapViewer() {
     autoReduceVisAtNight,
     activeLayers: renderedLayers,
     baseProduct,
-    overlays: drawnOverlays,
+    overlays,
     currentTime,
     fireHotspotEnabled,
     fireHotspotMinBrightness,
