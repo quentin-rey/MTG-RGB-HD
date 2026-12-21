@@ -180,6 +180,24 @@ and unlike the indicator it takes clicks ("Réessayer").
 
 ## Accessibility
 
+- **Modal windows** (A11Y-04): Info, Help, Export, More options and the
+  leave-the-animation confirmation are `role="dialog"` with `aria-modal` and
+  `aria-labelledby` on their title. `useModalDialog` (`dualMapViewerPanels.tsx`)
+  makes the rest of the page `inert` while one is open, sibling by sibling
+  from the panel up to `<body>`, moves focus into it, keeps Tab inside, and
+  gives focus back to where it was on close. Not a native `<dialog>`: its top
+  layer would make the error banner inert, and a failed export shows that
+  banner while its window stays open. Anything that must stay usable over a
+  window carries `data-modal-exempt` (the error banner, the share toast). Tab
+  is handled by hand, wrapping around: Safari's Tab skips buttons by default,
+  which left windows made of buttons with nothing to tab to. More options,
+  shown below `sm` only, closes if the window widens past it. While a modal
+  window is open, the single-key shortcuts and the dock's arrows do nothing
+  (`I` and `?` only close their own window): they would act on the inert page,
+  or open a second window whose closing would hand the page back under the
+  first. The anchored
+  menus (`AdjustmentsPanel`, `OverlaysPanel`) are not modal (rule 10).
+
 - **Shortcuts** (A11Y-08, WCAG 2.1.4): every single-key shortcut, `?` and
   Shift+S included, can be turned off from the Help window. The choice is the
   reader's (`mtg_shortcuts_enabled`), saved when ticked and never read from a

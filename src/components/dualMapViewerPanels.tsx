@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type * as React from 'react';
 import { ArrowLeftRight, Bug, CircleHelp, Clock, Download, Film, History, Info, Layers, Loader2, Minus, Monitor, Moon, Pause, Play, Plus, RefreshCw, Sliders, Square, Sun, Wrench, X } from 'lucide-react';
 
@@ -169,6 +169,62 @@ function formatTimeBehind(currentTime: string, latestAvailableTime: string, days
  * frames are rendered for one framing, so a move makes them describe a view that is no longer
  * there — but silently ending the animation for a stray scroll is worse than asking (issue #78).
  */
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * What makes a window modal (A11Y-04 in the audit), for a panel marked `role="dialog"` and
+ * `aria-modal`: while it is open the rest of the page is `inert`, so neither Tab nor a screen
+ * reader nor a click reaches it; focus moves into the panel, Tab cycles inside it, and on close
+ * focus goes back to where it was, the button that opened it most often.
+ *
+ * Not a native `<dialog>` with `showModal()`: that puts the window in the top layer and makes
+ * everything else inert, the error banner included, which an export that fails shows while its
+ * window stays open. Here the page is made inert sibling by sibling, from the panel up to <body>,
+ * and an element marked `data-modal-exempt` (the error banner, the share toast) is left alone.
+ */
+function useModalDialog(panelRef: React.RefObject<HTMLDivElement | null>, isOpen: boolean) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const madeInert: Element[] = [];
+    for (let node: Element = panel; node.parentElement && node !== document.body; node = node.parentElement) {
+      for (const sibling of Array.from(node.parentElement.children)) {
+        if (sibling === node || sibling.hasAttribute('inert') || sibling.hasAttribute('data-modal-exempt')) continue;
+        sibling.setAttribute('inert', '');
+        madeInert.push(sibling);
+      }
+    }
+    // A button inside may already hold the focus (`autoFocus`); otherwise the panel itself takes
+    // it, so a screen reader starts from the window's title.
+    if (!panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
+
+    // Tab moves through the panel's controls here, wrapping around. `inert` alone would let it leave
+    // for the browser's own controls after the last one, and Safari's Tab skips buttons unless a
+    // system setting says otherwise, which left a window made of buttons with nothing to tab to.
+    const handleTab = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return;
+      event.preventDefault();
+      const items = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((item) => item.getClientRects().length > 0);
+      if (items.length === 0) return;
+      const index = items.indexOf(document.activeElement as HTMLElement);
+      const next = index === -1
+        ? (event.shiftKey ? items.length - 1 : 0)
+        : (index + (event.shiftKey ? -1 : 1) + items.length) % items.length;
+      items[next].focus();
+    };
+    panel.addEventListener('keydown', handleTab);
+
+    return () => {
+      panel.removeEventListener('keydown', handleTab);
+      madeInert.forEach((element) => element.removeAttribute('inert'));
+      if (previous && previous !== document.body && previous.isConnected) previous.focus({ preventScroll: true });
+    };
+  }, [isOpen, panelRef]);
+}
+
 export function PlaybackExitModal(props: {
   mode: 'session' | 'preload';
   reason: 'view' | 'time';
@@ -179,6 +235,9 @@ export function PlaybackExitModal(props: {
 }) {
   const { mode, reason, t, theme, onLeave, onResume } = props;
   const isLight = theme === 'light';
+  const panelRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useModalDialog(panelRef, true);
   // Escape resumes rather than leaves: it is the conventional "cancel what I just did" key, and
   // here the thing being cancelled is the gesture that would have thrown the sequence away.
   useEffect(() => {
@@ -225,10 +284,12 @@ export function PlaybackExitModal(props: {
   return (
     <div className="fixed inset-0 z-[560] flex items-center justify-center px-4 bg-black/50 backdrop-blur-sm">
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label={t('playbackExitTitle')}
-        className={`w-[min(92vw,30rem)] rounded-xl border shadow-2xl ${
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className={`outline-none w-[min(92vw,30rem)] rounded-xl border shadow-2xl ${
           themedClass(isLight, 'bg-white border-slate-300', 'bg-[#141414] border-white/15')
         }`}
       >
@@ -239,7 +300,7 @@ export function PlaybackExitModal(props: {
             <Film className="w-4 h-4" />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 className={`text-sm sm:text-base font-semibold leading-snug ${
+            <h2 id={titleId} className={`text-sm sm:text-base font-semibold leading-snug ${
               themedClass(isLight, 'text-slate-900', 'text-white')
             }`}>
               {t('playbackExitTitle')}
@@ -473,6 +534,8 @@ export function TimeDock(props: TimeDockProps) {
         || targetTag === 'textarea'
         || targetTag === 'select';
       if (isEditable) return;
+      // Nothing moves behind a modal window (A11Y-04).
+      if (document.querySelector('[aria-modal="true"]')) return;
       // The map focused from the keyboard pans with every arrow, as Leaflet does: left and right
       // used to change the time there while up and down moved the map (A11Y-12).
       if (target?.classList?.contains('leaflet-container')) return;
@@ -2020,17 +2083,19 @@ type InfoModalProps = {
 export function InfoModal(props: InfoModalProps) {
   const { infoRef, isOpen, onClose, t, theme } = props;
   const isLight = theme === 'light';
+  const titleId = useId();
+  useModalDialog(infoRef, isOpen);
   if (!isOpen) return null;
 
   return (
     <div className={`fixed inset-0 z-[500] flex items-center justify-center p-4 backdrop-blur-sm ${
       themedClass(isLight, 'bg-slate-900/35', 'bg-black/50')
     }`}>
-      <div ref={infoRef} className={`flex flex-col border rounded-xl shadow-2xl max-w-xl w-full max-h-[85vh] overflow-hidden ${
+      <div ref={infoRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className={`outline-none flex flex-col border rounded-xl shadow-2xl max-w-xl w-full max-h-[85vh] overflow-hidden ${
         themedClass(isLight, 'bg-white border-slate-300', 'bg-[#1a1a1a] border-white/10')
       }`}>
         <div className="shrink-0 flex items-center justify-between px-6 pt-6 pb-4">
-          <h2 className={`text-lg font-medium ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('aboutTitle')}</h2>
+          <h2 id={titleId} className={`text-lg font-medium ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('aboutTitle')}</h2>
           <button
             onClick={onClose}
             aria-label={t('close')}
@@ -2276,6 +2341,8 @@ export function ExportModal(props: ExportModalProps) {
     theme,
   } = props;
   const isLight = theme === 'light';
+  const titleId = useId();
+  useModalDialog(exportModalRef, isOpen);
   if (!isOpen) return null;
 
   // Image-only since issue #78: GIF and WebM are produced from the animation panel, where the
@@ -2302,11 +2369,11 @@ export function ExportModal(props: ExportModalProps) {
     <div className={`fixed inset-0 z-[510] flex items-center justify-center p-4 backdrop-blur-sm ${
       themedClass(isLight, 'bg-slate-900/35', 'bg-black/55')
     }`}>
-      <div ref={exportModalRef} className={`flex flex-col border rounded-xl shadow-2xl max-w-lg w-full max-h-[85vh] overflow-hidden ${
+      <div ref={exportModalRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className={`outline-none flex flex-col border rounded-xl shadow-2xl max-w-lg w-full max-h-[85vh] overflow-hidden ${
         themedClass(isLight, 'bg-white border-slate-300', 'bg-[#1a1a1a] border-white/10')
       }`}>
         <div className="shrink-0 flex items-center justify-between px-6 pt-6 pb-4">
-          <h2 className={`text-lg font-medium ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('exportModalTitle')}</h2>
+          <h2 id={titleId} className={`text-lg font-medium ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('exportModalTitle')}</h2>
           <button
             onClick={onClose}
             className={`p-1 rounded-md transition-colors ${
@@ -2534,6 +2601,23 @@ export function HeaderOverflowMenu(props: HeaderOverflowMenuProps) {
   } = props;
   const isLight = theme === 'light';
 
+  const titleId = useId();
+  useModalDialog(menuRef, isOpen);
+  // Shown below `sm` only: a window widened past it would hide the menu and leave the page inert.
+  useEffect(() => {
+    if (!isOpen) return;
+    const wide = window.matchMedia('(min-width: 640px)');
+    if (wide.matches) {
+      onClose();
+      return;
+    }
+    const handleChange = (event: MediaQueryListEvent) => {
+      if (event.matches) onClose();
+    };
+    wide.addEventListener('change', handleChange);
+    return () => wide.removeEventListener('change', handleChange);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const segmentedButtonClass = (isActive: boolean) => `relative z-10 flex-1 flex items-center justify-center gap-1.5 rounded px-2 py-1.5 text-xs font-medium transition-colors ${
@@ -2546,11 +2630,11 @@ export function HeaderOverflowMenu(props: HeaderOverflowMenuProps) {
     <div className={`sm:hidden fixed inset-0 z-[520] flex items-center justify-center p-4 backdrop-blur-sm ${
       themedClass(isLight, 'bg-slate-900/35', 'bg-black/50')
     }`}>
-      <div ref={menuRef} className={`border rounded-xl shadow-2xl p-5 max-w-sm w-full ${
+      <div ref={menuRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className={`outline-none border rounded-xl shadow-2xl p-5 max-w-sm w-full ${
         themedClass(isLight, 'bg-white border-slate-300', 'bg-[#1a1a1a] border-white/10')
       }`}>
         <div className="flex items-center justify-between mb-4">
-          <h2 className={`text-lg font-medium ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('moreOptionsTitle')}</h2>
+          <h2 id={titleId} className={`text-lg font-medium ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('moreOptionsTitle')}</h2>
           <button
             onClick={onClose}
             aria-label={t('close')}
@@ -2645,17 +2729,19 @@ type HelpModalProps = {
 export function HelpModal(props: HelpModalProps) {
   const { helpRef, isOpen, onClose, shortcutsEnabled, onShortcutsEnabledChange, t, theme } = props;
   const isLight = theme === 'light';
+  const titleId = useId();
+  useModalDialog(helpRef, isOpen);
   if (!isOpen) return null;
 
   return (
     <div className={`fixed inset-0 z-[505] flex items-center justify-center p-4 backdrop-blur-sm ${
       themedClass(isLight, 'bg-slate-900/35', 'bg-black/50')
     }`}>
-      <div ref={helpRef} className={`flex flex-col border rounded-xl shadow-2xl max-w-lg w-full max-h-[85vh] overflow-hidden ${
+      <div ref={helpRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className={`outline-none flex flex-col border rounded-xl shadow-2xl max-w-lg w-full max-h-[85vh] overflow-hidden ${
         themedClass(isLight, 'bg-white border-slate-300', 'bg-[#1a1a1a] border-white/10')
       }`}>
         <div className="shrink-0 flex items-center justify-between px-6 pt-6 pb-4">
-          <h2 className={`text-lg font-medium ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('helpTitle')}</h2>
+          <h2 id={titleId} className={`text-lg font-medium ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{t('helpTitle')}</h2>
           <button
             onClick={onClose}
             aria-label={t('close')}
@@ -3212,6 +3298,7 @@ export function ErrorToast(props: ErrorToastProps) {
     <div
       role="alert"
       data-testid="app-error"
+      data-modal-exempt
       className={`fixed left-1/2 -translate-x-1/2 top-3 sm:top-24 z-[620] w-[calc(100%-2rem)] max-w-md flex items-start gap-3 pl-4 pr-2 py-2.5 text-sm rounded-md border shadow-xl backdrop-blur-md ${
         themedClass(isLight, 'bg-red-50/95 border-red-300 text-red-900', 'bg-red-950/85 border-red-400/40 text-red-100')
       }`}
