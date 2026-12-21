@@ -88,6 +88,13 @@
      tiles failed, `isImageryUnavailable` shows the "Images indisponibles"
      banner. Its "Réessayer" button calls `retryImagery`, which redraws the
      existing layers (new tiles, fresh retry budget) without rebuilding them.
+  4. **Canvas tiles retry inside their layer.** The fire and cloud-only IR
+     tiles are not retried from `tileerror`: replaying a tile would re-run
+     every request of its composite. Each of their WMS requests goes through
+     `loadCanvasTileImage`, which tries a failed request once more after
+     `CANVAS_TILE_RETRY_DELAY_MS` (2.5 s, with jitter) and only then lets the
+     tile report its error. Once, not four times: the tile holds the loading
+     indicator while it waits. A tile discarded meanwhile cancels the wait too.
 
   Back to that hybrid LRU cache: its key buckets the continuous
   VIS mask weight to 1 decimal (10 buckets) rather than 2 — keying on the raw

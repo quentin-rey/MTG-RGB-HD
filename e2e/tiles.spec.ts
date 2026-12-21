@@ -70,3 +70,31 @@ test('the loading indicator stays while tiles are still arriving', async ({ page
   expect(lastAnsweredAt - start, 'the stub should spread the tiles past 12 s').toBeGreaterThan(13_000);
   expect(closedAt, `closed ${Math.round((lastAnsweredAt - closedAt) / 1000)} s before the last tile`).toBeGreaterThanOrEqual(lastAnsweredAt);
 });
+
+// A canvas tile (fires, cloud-only IR) whose request failed stayed blank for good (FCT-09 in the
+// audit). Each failed request is now tried again once, about 2.5 s later. The layer is also rebuilt
+// a few hundred milliseconds after the page opens, which asks for its tiles again: only a request
+// spaced like the retry may succeed, so the rebuild alone cannot fill the tiles.
+test('a fire tile whose request fails is drawn by its spaced retry', async ({ page }) => {
+  const lastAttempt = new Map<string, number>();
+  let spacedSuccesses = 0;
+  await routeImagery(page, async (route) => {
+    const url = new URL(route.request().url());
+    const layer = url.searchParams.get('layers') ?? url.searchParams.get('LAYERS');
+    if (layer !== 'mtg_fd:rgb_firetemperature') return fulfill(route);
+    const bbox = url.searchParams.get('bbox') ?? url.searchParams.get('BBOX') ?? '';
+    const now = Date.now();
+    const previous = lastAttempt.get(bbox);
+    lastAttempt.set(bbox, now);
+    if (previous === undefined || now - previous < 1400) return route.abort();
+    spacedSuccesses += 1;
+    return fulfill(route);
+  });
+  await page.goto(viewLink({ ...VIEW, fireHotspotEnabled: true }));
+
+  const fireTiles = page.locator('.fire-hotspot-layer-tiles canvas');
+  await expect.poll(() => fireTiles.count()).toBeGreaterThan(0);
+  const total = await fireTiles.count();
+  await expect(page.locator('.fire-hotspot-layer-tiles canvas.leaflet-tile-loaded')).toHaveCount(total, { timeout: 15_000 });
+  expect(spacedSuccesses).toBeGreaterThanOrEqual(total);
+});

@@ -11,7 +11,9 @@
   file-saver if exactly one kind is selected, otherwise a ZIP via JSZip),
   `generateExportPreviews` (same pipeline at a small `maxDimension`, returning
   object URLs for the download modal's thumbnails — real output, not a
-  hand-drawn approximation, so what you see is what you get), and
+  hand-drawn approximation, so what you see is what you get; they are revoked
+  as soon as the modal closes, however it closes, and previews that arrive
+  after it closed are revoked at once), and
   `exportAnimationGif` (multi-frame GIF via `gifenc`, with palette
   per-frame/global and configurable dithering), and `exportAnimationWebm`
   (the same animation as a WebM video). Both `downloadSatellitePack`
