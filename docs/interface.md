@@ -6,7 +6,9 @@
   brightness/contrast, RGB saturation, HD-enhancement parameters and presets,
   sandwich/HD opacity, IR style, night auto-reduce), each field persisted to
   `localStorage` under its own `STORAGE_KEYS` entry, with `resetAdjustments`
-  / `resetHdEnhancement` helpers.
+  / `resetHdEnhancement` helpers. The overlay opacities live in
+  `DualMapViewer.tsx` (one record, not one number each); its own
+  `resetAdjustments` wraps the hook's and puts them back to their defaults.
 - **`useViewerPanelsState.ts`** — generic open/close + click-outside/Escape
   handling for the six modal/panel surfaces (adjustments, export,
   overlays, help, info, header overflow menu).
@@ -78,12 +80,14 @@
 
 - **The overlays button** (`OverlaysPanel`, "Calques") holds everything laid
   over the imagery: the fire hotspots and each entry of `OVERLAYS`
-  (lightning). One button whatever their number: at 375 px the bar has room
+  (rain, lightning). One button whatever their number: at 375 px the bar has room
   for one more button, not one per overlay. It turns blue while anything is
-  drawn, with one dot per overlay on (orange for fires, yellow for
-  lightning). In the panel, fires keep their thresholds; an overlay ticked
+  drawn, with one dot per overlay on (orange for fires, green for rain,
+  yellow for lightning). In the panel, fires keep their thresholds; an overlay ticked
   shows its legend, redrawn from EUMETSAT's scale so the colours read the
-  same, in French and English. Before its first image the box is disabled and
+  same, in French and English, and an opacity slider ("Opacité (Pluie)" for
+  screen readers). Rain starts at 60 %: its palest class is opaque and would
+  hide the clouds under it. Lightning starts at 100 %. Before its first image the box is disabled and
   says from when data exist. A new overlay adds a section here, not a button.
 
 - **The night badge** under the title says which stand-in the map shows once

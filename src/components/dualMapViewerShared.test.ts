@@ -17,6 +17,7 @@ import {
   getDrawnOverlays,
   isOverlayAvailableAt,
   sanitizeOverlays,
+  sanitizeOverlayOpacity,
   sanitizeBaseProduct,
   getDefaultExportKinds,
   isHdEnhancementActive,
@@ -322,8 +323,19 @@ describe('overlays', () => {
   it('reads links and storage, dropping unknown ids and repeats', () => {
     expect(sanitizeOverlays(['lightning'])).toEqual(['lightning']);
     expect(sanitizeOverlays(['lightning', 'lightning', 'rain'])).toEqual(['lightning']);
+    // Drawing order, whatever order the link lists them in: rain under lightning.
+    expect(sanitizeOverlays(['lightning', 'precipitation'])).toEqual(['precipitation', 'lightning']);
     expect(sanitizeOverlays(undefined)).toEqual([]);
     expect(sanitizeOverlays('lightning')).toEqual([]);
+  });
+
+  // Read from links and storage: clamped (rule 5), and each overlay's default when missing.
+  it('reads overlay opacities with their defaults and limits', () => {
+    expect(sanitizeOverlayOpacity(undefined)).toEqual({ precipitation: 0.6, lightning: 1 });
+    expect(sanitizeOverlayOpacity({ precipitation: 0.3 })).toEqual({ precipitation: 0.3, lightning: 1 });
+    expect(sanitizeOverlayOpacity({ precipitation: 0, lightning: 4 })).toEqual({ precipitation: 0.1, lightning: 1 });
+    expect(sanitizeOverlayOpacity({ precipitation: '0.3', lightning: Number.NaN })).toEqual({ precipitation: 0.6, lightning: 1 });
+    expect(sanitizeOverlayOpacity([0.2])).toEqual({ precipitation: 0.6, lightning: 1 });
   });
 
   // The time dimension snaps to the nearest image: before the first one, it would show that one.
@@ -333,6 +345,9 @@ describe('overlays', () => {
     expect(isOverlayAvailableAt('lightning', '2025-05-30T15:00:00.000Z')).toBe(true);
     expect(getDrawnOverlays(['lightning'], '2025-01-01T12:00')).toEqual([]);
     expect(getDrawnOverlays(['lightning'], '2026-12-19T12:00')).toEqual(['lightning']);
+    // Rain starts later: between the two, only lightning has an image.
+    expect(getDrawnOverlays(['precipitation', 'lightning'], '2026-07-22T23:50')).toEqual(['lightning']);
+    expect(getDrawnOverlays(['precipitation', 'lightning'], '2026-07-23T00:00')).toEqual(['precipitation', 'lightning']);
   });
 
   it('checks the freshness of a drawn overlay, on any base', () => {

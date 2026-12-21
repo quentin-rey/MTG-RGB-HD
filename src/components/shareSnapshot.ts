@@ -26,6 +26,8 @@ export type ShareSnapshot = {
   baseProduct?: BaseProduct;
   /** Absent from links made before overlays existed: read as none. */
   overlays?: OverlayId[];
+  /** Absent from links made before overlay opacities existed: each overlay at its default. */
+  overlayOpacity?: Partial<Record<OverlayId, number>>;
   autoReduceVisAtNight: boolean;
   currentTime: string;
   fireHotspotEnabled: boolean;

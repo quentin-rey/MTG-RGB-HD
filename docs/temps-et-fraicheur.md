@@ -37,6 +37,13 @@ lightning is published every 5 minutes, and on a day it lags the other layers
 its latest time could fall between two slider steps. One 5-minute lightning
 slot is shown per 10-minute step, the one at the step's own time.
 
+Overlays are probed like the base, so switching one on can hold "Dernier"
+back. Rain (`h40b`) comes out about 28 to 31 minutes after its slot, against
+18 to 21 for VIS and IR: with rain on in a VIS or IR view, the latest time is
+usually one 10-minute step earlier than without it. If `h40b` stops being
+published, the latest time stops with it while rain is on; switching rain off
+lets it move again.
+
 Monotonicity is scoped to a stable layer set: bringing a laggier layer into
 view may legitimately move the verified latest backwards, so the first probe
 after a layer-set change may lower it, while noise within one set may not.

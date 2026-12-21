@@ -37,7 +37,8 @@ const DEFAULTS = {
   visContrast: 1.15,
 } as const;
 
-const readStoredAdjustment = (name: AdjustmentName) =>
+// Overlay opacities are one stored record, read by `sanitizeOverlayOpacity`, not one number each.
+const readStoredAdjustment = (name: Exclude<AdjustmentName, 'overlayOpacity'>) =>
   clampAdjustment(name, readStoredNumber(STORAGE_KEYS[name], DEFAULTS[name]));
 
 export function useImageAdjustments() {

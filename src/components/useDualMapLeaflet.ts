@@ -23,6 +23,7 @@ import {
   OVERLAY_IDS,
   OVERLAYS,
   type OverlayId,
+  type OverlayOpacity,
   LAYER_RGB,
   LAYER_VIS,
   WMS_URL_DIRECT,
@@ -107,6 +108,8 @@ type UseDualMapLeafletArgs = {
   baseProduct: BaseProduct;
   /** Overlays switched on. Each is drawn from the time on screen that has an image for it. */
   overlays: readonly OverlayId[];
+  /** Each overlay's opacity, the value the export draws it with too (rule 1). */
+  overlayOpacity: OverlayOpacity;
   fireHotspotEnabled: boolean;
   fireHotspotMinBrightness: number;
   fireHotspotMinRedBlueDiff: number;
@@ -126,6 +129,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     activeLayers,
     baseProduct,
     overlays,
+    overlayOpacity,
     fireHotspotEnabled,
     fireHotspotMinBrightness,
     fireHotspotMinRedBlueDiff,
@@ -454,7 +458,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
   // Above the fire layer (340) and below the borders and cities, which live in the overlay pane.
   // Always PNG: `image/vnd.jpeg-png` can come back as an opaque JPEG, which for a layer empty
   // almost everywhere would hide the whole map.
-  const createOverlayLayer = (id: OverlayId, isoTime: string) => L.tileLayer.wms(WMS_URL_DIRECT, {
+  const createOverlayLayer = (id: OverlayId, isoTime: string, opacity: number) => L.tileLayer.wms(WMS_URL_DIRECT, {
     layers: OVERLAYS[id].wmsLayer,
     styles: '',
     format: 'image/png',
@@ -464,6 +468,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     updateWhenIdle: true,
     className: `overlay-layer-tiles overlay-${id}-layer-tiles`,
     zIndex: 350 + OVERLAY_IDS.indexOf(id),
+    opacity,
   } as any);
 
   // An overlay with no image at `time` is never asked for it: the overlay effect below removes it
@@ -1701,13 +1706,20 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     const isoTime = new Date(displayedTime + 'Z').toISOString();
     drawnOverlays.forEach((id) => {
       if (layers.has(id)) return;
-      const layer = createOverlayLayer(id, isoTime);
+      const layer = createOverlayLayer(id, isoTime, overlayOpacity[id]);
       layer.addTo(map2);
       layers.set(id, layer);
     });
-    // Keyed on the set alone: a time change moves these layers with `setParams` instead.
+    // Keyed on the set alone: a time change moves these layers with `setParams` instead, and an
+    // opacity change goes through `setOpacity` in the effect below.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [drawnOverlaysKey]);
+
+  const overlayOpacityKey = OVERLAY_IDS.map((id) => overlayOpacity[id]).join(',');
+  useEffect(() => {
+    overlayLayersRef.current.forEach((layer, id) => layer.setOpacity(overlayOpacity[id]));
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [overlayOpacityKey]);
 
   useEffect(() => {
     const map2 = map2Instance.current;

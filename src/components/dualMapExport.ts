@@ -30,6 +30,7 @@ import {
   type NightFallbackBase,
   OVERLAYS,
   type OverlayId,
+  type OverlayOpacity,
   WMS_URL_DIRECT,
 } from './dualMapViewerShared';
 import type { Language } from './i18n';
@@ -44,6 +45,8 @@ type DownloadSatellitePackOptions = {
   activeLayers: ActiveLayers;
   /** Overlays switched on. Each frame draws those with an image at its own time. */
   overlays?: readonly OverlayId[];
+  /** Each overlay's opacity, the value the map shows it with (rule 1). Missing: its default. */
+  overlayOpacity?: Partial<OverlayOpacity>;
   fireHotspotEnabled: boolean;
   fireHotspotMinBrightness: number;
   fireHotspotMinRedBlueDiff: number;
@@ -360,7 +363,7 @@ function getExportOverlayLocale(language: Language): ExportOverlayLocale {
       layerLabelPlural: 'LAYERS',
       dateUtcLabel: 'UTC DATE',
       fireHotspotSuffix: 'FIRE',
-      overlaySuffix: { lightning: 'LIGHTNING' },
+      overlaySuffix: { precipitation: 'RAIN', lightning: 'LIGHTNING' },
       nightFallbackLabel: 'SUN BELOW HORIZON',
       nightFallbackValue: { ir: 'SHOWN IN IR 10.5', geocolour: 'SHOWN IN GEOCOLOUR' },
     };
@@ -372,7 +375,7 @@ function getExportOverlayLocale(language: Language): ExportOverlayLocale {
     layerLabelPlural: 'COUCHES',
     dateUtcLabel: 'DATE UTC',
     fireHotspotSuffix: 'FEUX',
-    overlaySuffix: { lightning: 'FOUDRE' },
+    overlaySuffix: { precipitation: 'PLUIE', lightning: 'FOUDRE' },
     nightFallbackLabel: 'SOLEIL SOUS L\'HORIZON',
     nightFallbackValue: { ir: 'AFFICHÉ EN IR 10.5', geocolour: 'AFFICHÉ EN GEOCOLOUR' },
   };
@@ -664,6 +667,7 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     currentTime,
     activeLayers,
     overlays = [],
+    overlayOpacity = {},
     fireHotspotEnabled,
     fireHotspotMinBrightness,
     fireHotspotMinRedBlueDiff,
@@ -1163,10 +1167,14 @@ async function renderSatelliteFrames(options: RenderSatelliteFramesOptions): Pro
     overlayCtx.putImageData(fireHotspotImage, 0, 0);
   }
 
-  // Above the fires and below the borders and cities, as on the map. Drawn as published.
-  overlayImages.forEach((image) => {
-    if (image) overlayCtx.drawImage(image, 0, 0);
+  // Above the fires and below the borders and cities, as on the map, each at its map opacity.
+  overlayImages.forEach((image, index) => {
+    if (!image) return;
+    const id = wantedOverlays[index];
+    overlayCtx.globalAlpha = overlayOpacity[id] ?? OVERLAYS[id].defaultOpacity;
+    overlayCtx.drawImage(image, 0, 0);
   });
+  overlayCtx.globalAlpha = 1;
 
   await drawOverlays(overlayCtx, width, height);
   onProgress?.(45);

@@ -55,7 +55,8 @@ The app is not split by "feature folders" — it's split by **concern**, with
     selecting IR asks to see it. `computeLayerBlendState` exposes it as
     `nightFallbackBase`; key night rules on that field, not on
     `baseLayer === 'ir'`, which no longer means "night fallback".
-  - `OVERLAYS` — layers drawn over any base, today `lightning` (`li_afa`).
+  - `OVERLAYS` — layers drawn over any base, today `precipitation`
+    (`h40b`) and `lightning` (`li_afa`), keyed in drawing order.
     One entry per overlay: its WMS layer and its first published time. A
     new overlay is one more entry plus its texts and legend, not a new code
     path. `getDrawnOverlays(overlays, time)` is what the map, the export,
@@ -63,6 +64,12 @@ The app is not split by "feature folders" — it's split by **concern**, with
     out before its `archiveStart`, because the time dimension would answer
     with its first image instead. `sanitizeOverlays` reads links and storage;
     a link without the field means none, like `baseProduct`.
+    Each entry also has a `defaultOpacity`, below 1 for rain, whose lightest
+    class is opaque and would hide the clouds it falls from.
+    `sanitizeOverlayOpacity` reads the per-overlay opacities from links and
+    storage through `clampAdjustment('overlayOpacity')` (0.1 to 1), with the
+    default for any missing value; the map's `setOpacity` and the export's
+    `globalAlpha` use the same number.
   - `themedClass(isLight, lightClasses, darkClasses)` — the light/dark class
     picker used everywhere instead of inline `isLight ? '...' : '...'`
     ternaries. Use it for any new two-way theme conditional; three-way

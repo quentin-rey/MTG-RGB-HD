@@ -17,6 +17,8 @@ import {
   OVERLAY_IDS,
   OVERLAYS,
   type OverlayId,
+  type OverlayOpacity,
+  ADJUSTMENT_LIMITS,
   sanitizeOverlays,
   IR_STYLES,
   themedClass,
@@ -1114,10 +1116,24 @@ export function TimeDock(props: TimeDockProps) {
 
 /** The scale EUMETSAT draws the layer with (its GetLegendGraphic), so the colours read the same. */
 const OVERLAY_TEXT_KEYS = {
+  precipitation: { label: 'overlayPrecipitation', unit: 'overlayPrecipitationUnit', icon: '🌧', dotClass: 'bg-emerald-400' },
   lightning: { label: 'overlayLightning', unit: 'overlayLightningUnit', icon: '⚡', dotClass: 'bg-yellow-300' },
 } as const satisfies Record<OverlayId, { label: string; unit: string; icon: string; dotClass: string }>;
 
 const OVERLAY_LEGENDS: Record<OverlayId, { gradient: string; ticks: Array<{ at: number; label: string }> }> = {
+  precipitation: {
+    // Sampled from the legend image: eleven classes, green to blue to purple, laid out as drawn there.
+    gradient: 'linear-gradient(to right, #ccffcc 0% 3.7%, #99e599 3.7% 7.8%, #66cc66 7.8% 13.6%, #33b233 13.6% 19.3%, #3399cc 19.3% 29%, #3366ff 29% 38.7%, #0000ff 38.7% 48.1%, #6600cc 48.1% 57.8%, #9933cc 57.8% 77%, #cc0099 77% 96.3%, #7f007f 96.3% 100%)',
+    ticks: [
+      { at: 0, label: '0' },
+      { at: 7.4, label: '4' },
+      { at: 19.1, label: '10' },
+      { at: 38.7, label: '20' },
+      { at: 57.8, label: '30' },
+      { at: 77, label: '40' },
+      { at: 100, label: '50+' },
+    ],
+  },
   lightning: {
     // Sampled from the legend image: yellow-orange-red, logarithmic from 1 to 20 and more.
     gradient: 'linear-gradient(to right, #ffffc9 0%, #ffeda2 10%, #fed16d 27%, #fd8339 53%, #eb2b20 72%, #c90822 85%, #ac0026 93%, #8b0026 100%)',
@@ -1130,9 +1146,16 @@ function formatArchiveStart(archiveStart: string): string {
   return `${day}/${month}/${year}`;
 }
 
-function OverlayLegend(props: { id: OverlayId; t: Translator; isLight: boolean }) {
-  const { id, t, isLight } = props;
+function OverlayLegend(props: {
+  id: OverlayId;
+  opacity: number;
+  onOpacityChange: (value: number) => void;
+  t: Translator;
+  isLight: boolean;
+}) {
+  const { id, opacity, onOpacityChange, t, isLight } = props;
   const legend = OVERLAY_LEGENDS[id];
+  const opacityLabel = `${t('overlayOpacity')} (${t(OVERLAY_TEXT_KEYS[id].label)})`;
   return (
     <div className="pl-6 pt-1" data-testid={`overlay-legend-${id}`}>
       <div className="h-2 rounded-sm" style={{ background: legend.gradient }} aria-hidden="true" />
@@ -1148,6 +1171,22 @@ function OverlayLegend(props: { id: OverlayId; t: Translator; isLight: boolean }
         ))}
       </div>
       <div className={`text-[11px] ${themedClass(isLight, 'text-slate-500', 'text-slate-400')}`}>{t(OVERLAY_TEXT_KEYS[id].unit)}</div>
+      <div className="pt-2">
+        <div className="flex justify-between text-xs mb-1">
+          <span className={themedClass(isLight, 'text-slate-500', 'text-slate-400')}>{t('overlayOpacity')}</span>
+          <span className={`font-mono ${themedClass(isLight, 'text-slate-900', 'text-white')}`}>{Math.round(opacity * 100)}%</span>
+        </div>
+        <input
+          type="range"
+          aria-label={opacityLabel}
+          min={ADJUSTMENT_LIMITS.overlayOpacity[0]}
+          max={ADJUSTMENT_LIMITS.overlayOpacity[1]}
+          step="0.05"
+          value={opacity}
+          onChange={(e) => onOpacityChange(parseFloat(e.target.value))}
+          className={`w-full h-1 rounded-lg appearance-none cursor-pointer accent-blue-500 ${themedClass(isLight, 'bg-slate-300', 'bg-white/10')}`}
+        />
+      </div>
     </div>
   );
 }
@@ -1670,13 +1709,15 @@ type OverlaysPanelProps = {
   onOverlaysChange: (next: OverlayId[]) => void;
   onToggle: () => void;
   overlays: OverlayId[];
+  overlayOpacity: OverlayOpacity;
+  onOverlayOpacityChange: (id: OverlayId, value: number) => void;
   t: Translator;
   theme: UiTheme;
 };
 
 /**
  * Everything laid over the imagery, in one button: fires, computed here from Fire Temperature
- * RGB, and the `OVERLAYS` from EUMETSAT (lightning). One button whatever their number keeps the
+ * RGB, and the `OVERLAYS` from EUMETSAT (rain, lightning). One button whatever their number keeps the
  * 375 px bar from growing with each new overlay. It turns blue while anything is drawn, with one
  * dot per overlay on.
  */
@@ -1696,6 +1737,8 @@ export function OverlaysPanel(props: OverlaysPanelProps) {
     onOverlaysChange,
     onToggle,
     overlays,
+    overlayOpacity,
+    onOverlayOpacityChange,
     t,
     theme,
   } = props;
@@ -1785,7 +1828,15 @@ export function OverlaysPanel(props: OverlaysPanelProps) {
                     {!isAvailable && (
                       <div className={`text-[11px] ${themedClass(isLight, 'text-slate-500', 'text-slate-400')}`}>{unavailableText}</div>
                     )}
-                    {isOn && isAvailable && <OverlayLegend id={id} t={t} isLight={isLight} />}
+                    {isOn && isAvailable && (
+                      <OverlayLegend
+                        id={id}
+                        opacity={overlayOpacity[id]}
+                        onOpacityChange={(value) => onOverlayOpacityChange(id, value)}
+                        t={t}
+                        isLight={isLight}
+                      />
+                    )}
                   </div>
                 );
               })}
@@ -2711,6 +2762,8 @@ type Map2ControlBarProps = {
   currentTime: string;
   overlays: OverlayId[];
   onOverlaysChange: (next: OverlayId[]) => void;
+  overlayOpacity: OverlayOpacity;
+  onOverlayOpacityChange: (id: OverlayId, value: number) => void;
   onActiveLayersChange: (next: ActiveLayers) => void;
   onAutoReduceVisAtNightChange: (value: boolean) => void;
   onFireHotspotEnabledChange: (value: boolean) => void;
@@ -2781,6 +2834,8 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
     currentTime,
     overlays,
     onOverlaysChange,
+    overlayOpacity,
+    onOverlayOpacityChange,
     onActiveLayersChange,
     onAutoReduceVisAtNightChange,
     onFireHotspotEnabledChange,
@@ -2986,6 +3041,8 @@ export function Map2ControlBar(props: Map2ControlBarProps) {
         currentTime={currentTime}
         overlays={overlays}
         onOverlaysChange={onOverlaysChange}
+        overlayOpacity={overlayOpacity}
+        onOverlayOpacityChange={onOverlayOpacityChange}
         t={t}
         theme={theme}
       />
