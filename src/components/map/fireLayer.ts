@@ -14,35 +14,14 @@ import {
   markCanvasTileAbandoned,
   tileBbox,
 } from './canvasTiles';
+import type { TileCache } from './tileCache';
 
 export const createFireHotspotLayer = (
   map2Instance: RefObject<L.Map | null>,
-  fireHotspotTileCacheRef: RefObject<Map<string, HTMLCanvasElement>>,
-  fireHotspotTileCacheOrderRef: RefObject<string[]>,
+  cache: TileCache,
   isoTime: string,
   thresholds: FireHotspotThresholds,
 ) => {
-  const FIRE_HOTSPOT_TILE_CACHE_LIMIT = 320;
-
-  const touchCacheKey = (key: string) => {
-    const idx = fireHotspotTileCacheOrderRef.current.indexOf(key);
-    if (idx >= 0) {
-      fireHotspotTileCacheOrderRef.current.splice(idx, 1);
-    }
-    fireHotspotTileCacheOrderRef.current.push(key);
-  };
-
-  const setCachedTile = (key: string, canvas: HTMLCanvasElement) => {
-    fireHotspotTileCacheRef.current.set(key, canvas);
-    touchCacheKey(key);
-
-    while (fireHotspotTileCacheOrderRef.current.length > FIRE_HOTSPOT_TILE_CACHE_LIMIT) {
-      const oldest = fireHotspotTileCacheOrderRef.current.shift();
-      if (!oldest) break;
-      fireHotspotTileCacheRef.current.delete(oldest);
-    }
-  };
-
   const layer = L.gridLayer({
     tileSize: 256,
     opacity: 1,
@@ -59,11 +38,10 @@ export const createFireHotspotLayer = (
     tile.height = 256;
 
     const cacheKey = `${isoTime}|${thresholds.minRedBlueDiff}|${thresholds.minBrightness}|${coords.z}|${coords.x}|${coords.y}`;
-    const cachedTile = fireHotspotTileCacheRef.current.get(cacheKey);
+    const cachedTile = cache.get(cacheKey);
     if (cachedTile) {
       const tileCtx = tile.getContext('2d')!;
       tileCtx.drawImage(cachedTile, 0, 0);
-      touchCacheKey(cacheKey);
       // See the identical comment in createCloudOnlyIrLayer (cloudOnlyLayer.ts): calling done() synchronously
       // here — before this function returns — runs into a Leaflet GridLayer bug where
       // _tileReady() fires before _addTile() has registered this._tiles[key], so it silently
@@ -110,7 +88,7 @@ export const createFireHotspotLayer = (
         cacheCanvas.height = 256;
         const cacheCtx = cacheCanvas.getContext('2d')!;
         cacheCtx.drawImage(tile, 0, 0);
-        setCachedTile(cacheKey, cacheCanvas);
+        cache.set(cacheKey, cacheCanvas);
 
         done(null, tile);
       })

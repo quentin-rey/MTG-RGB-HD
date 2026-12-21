@@ -1,8 +1,6 @@
 import L from 'leaflet';
 
-import {
-  WMS_URL_DIRECT,
-} from '../dualMapViewerShared';
+import { buildWmsUrl } from '../wmsUrl';
 
 /**
  * A canvas layer that can say which WMS images its tile needs for a given time, so a time change
@@ -42,7 +40,7 @@ export const tileBbox = (map: L.Map, coords: L.Coords) => {
 };
 
 export const buildWmsTileUrl = (layer: string, style: string, bbox: string, isoTime: string) => {
-  return `${WMS_URL_DIRECT}?service=WMS&request=GetMap&layers=${encodeURIComponent(layer)}&styles=${encodeURIComponent(style)}&format=image/png&transparent=true&version=1.1.1&srs=EPSG:3857&bbox=${bbox}&width=256&height=256&time=${encodeURIComponent(isoTime)}`;
+  return buildWmsUrl(layer, style, bbox, 256, 256, isoTime);
 };
 
 /**

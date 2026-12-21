@@ -16,38 +16,17 @@ import {
   markCanvasTileAbandoned,
   tileBbox,
 } from './canvasTiles';
+import type { TileCache } from './tileCache';
 
 export const createCloudOnlyIrLayer = (
   map2Instance: RefObject<L.Map | null>,
-  hybridTileCacheRef: RefObject<Map<string, HTMLCanvasElement>>,
-  hybridTileCacheOrderRef: RefObject<string[]>,
+  cache: TileCache,
   isoTime: string,
   nextIrStyle: IrStyle,
   visMaskWeight: number,
   useRgbMaskInCloudDetection: boolean,
   nightFloor: number,
 ) => {
-  const HYBRID_TILE_CACHE_LIMIT = 320;
-
-  const touchCacheKey = (key: string) => {
-    const idx = hybridTileCacheOrderRef.current.indexOf(key);
-    if (idx >= 0) {
-      hybridTileCacheOrderRef.current.splice(idx, 1);
-    }
-    hybridTileCacheOrderRef.current.push(key);
-  };
-
-  const setCachedTile = (key: string, canvas: HTMLCanvasElement) => {
-    hybridTileCacheRef.current.set(key, canvas);
-    touchCacheKey(key);
-
-    while (hybridTileCacheOrderRef.current.length > HYBRID_TILE_CACHE_LIMIT) {
-      const oldest = hybridTileCacheOrderRef.current.shift();
-      if (!oldest) break;
-      hybridTileCacheRef.current.delete(oldest);
-    }
-  };
-
   const layer = L.gridLayer({
     tileSize: 256,
     opacity: 1,
@@ -82,11 +61,10 @@ export const createCloudOnlyIrLayer = (
     const cacheWeightBucket = (Math.round(normalizedVisWeight * 10) / 10).toFixed(1);
     const cacheNightFloorBucket = (Math.round(normalizedNightFloor * 10) / 10).toFixed(1);
     const cacheKey = `${isoTime}|${nextIrStyle}|w${cacheWeightBucket}|n${cacheNightFloorBucket}|${coords.z}|${coords.x}|${coords.y}`;
-    const cachedTile = hybridTileCacheRef.current.get(cacheKey);
+    const cachedTile = cache.get(cacheKey);
     if (cachedTile) {
       const tileCtx = tile.getContext('2d')!;
       tileCtx.drawImage(cachedTile, 0, 0);
-      touchCacheKey(cacheKey);
       // Leaflet's GridLayer._addTile calls createTile(coords, done) and only registers
       // this._tiles[key] *after* createTile returns. Calling done() synchronously here (i.e.
       // before this function returns) makes _tileReady() run while that bookkeeping doesn't
@@ -162,7 +140,7 @@ export const createCloudOnlyIrLayer = (
         cacheCanvas.height = 256;
         const cacheCtx = cacheCanvas.getContext('2d')!;
         cacheCtx.drawImage(tile, 0, 0);
-        setCachedTile(cacheKey, cacheCanvas);
+        cache.set(cacheKey, cacheCanvas);
 
         done(null, tile);
       })

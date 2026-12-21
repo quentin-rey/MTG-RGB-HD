@@ -20,35 +20,24 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
 
+import {
+  DAY_MAX_STEP,
+  GIF_COLOR_CHOICES,
+  GIF_FINAL_PAUSE_CHOICES,
+  HD_PRESET_SLIDER_VALUES,
+  MAX_ANIMATION_EXPORT_FRAMES,
+  MAX_CUSTOM_RANGE_MS,
+  MAX_PLAYBACK_FPS,
+  MIN_CUSTOM_RANGE_MS,
+  MIN_PLAYBACK_FPS,
+  PLAYBACK_QUALITY_CHOICES,
+  TEN_MINUTES_MS,
+} from '../src/components/animationSettings';
+
 type Layer = 'rgb' | 'vis' | 'ir';
 
-// Kept in sync by hand with the equivalent constants in DualMapViewer.tsx —
-// there's no shared module to import them from without dragging in the DOM-
-// dependent app bundle, and they change rarely enough that this is fine.
-const MAX_ANIMATION_EXPORT_FRAMES = 73;
-const MIN_PLAYBACK_FPS = 4;
-const MAX_PLAYBACK_FPS = 12;
-const MAX_CUSTOM_RANGE_MS = 12 * 60 * 60 * 1000;
-const MIN_CUSTOM_RANGE_MS = 1 * 60 * 60 * 1000;
-const DAY_MAX_STEP = (24 * 60) / 10 - 1;
-const TEN_MINUTES_MS = 10 * 60 * 1000;
-
-// Mirrors HD_PRESET_SLIDER_VALUES in DualMapViewer.tsx: picking --hd-preset alone only changes the
-// enhancement profile's multipliers (sharpen/contrast/saturation), not the underlying sliders — to
-// faithfully reproduce what clicking that preset button in the UI does, the individual hdEnhance*
-// fields below are seeded from this table before any --hd-* override is applied on top.
-const HD_PRESET_SLIDER_VALUES = {
-  natural: { highlightProtection: 0.38, localContrast: 0.18, noiseReduction: 0.18, radius: 1.2, saturationAdjust: 4, shadowProtection: 0.28, sharpen: 0.28, strength: 0.28 },
-  balanced: { highlightProtection: 0.3, localContrast: 0.25, noiseReduction: 0.1, radius: 1.4, saturationAdjust: 8, shadowProtection: 0.2, sharpen: 0.4, strength: 0.35 },
-  punchy: { highlightProtection: 0.2, localContrast: 0.42, noiseReduction: 0.08, radius: 1.65, saturationAdjust: 16, shadowProtection: 0.16, sharpen: 0.62, strength: 0.52 },
-  analyze: { highlightProtection: 0.15, localContrast: 0.5, noiseReduction: 0.06, radius: 1.85, saturationAdjust: 2, shadowProtection: 0.1, sharpen: 0.72, strength: 0.62 },
-} as const;
-
 const DEFAULT_APP_URL = 'https://quentin-rey.github.io/MTG-RGB-HD/';
-const PLAYBACK_SIZES = [960, 1280, 1600] as const;
-const GIF_COLOR_COUNTS = [64, 128, 256] as const;
 const GIF_DITHER_LEVELS = ['none', 'low', 'medium', 'high'] as const;
-const GIF_FINAL_PAUSE_MS = [100, 500, 1000, 2000] as const;
 
 function printUsage(): void {
   console.log(`Usage: npm run export:composite -- --start <UTC date-time> --end <UTC date-time> [options]
@@ -78,11 +67,11 @@ Options:
   --vis-brightness <0.6-1.8>           VIS layer brightness (default: app default 1.05)
   --vis-contrast <0.6-2>               VIS layer contrast (default: app default 1.15)
   --rgb-saturation <0.5-2>             RGB layer saturation (default: app default 1.15)
-  --size <${PLAYBACK_SIZES.join('|')}>              Frame size, longest side in px (default: 1280;
+  --size <${PLAYBACK_QUALITY_CHOICES.join('|')}>              Frame size, longest side in px (default: 1280;
                                        --gif-max-dimension is still accepted)
-  --gif-colors <${GIF_COLOR_COUNTS.join('|')}>              (default: 128)
+  --gif-colors <${GIF_COLOR_CHOICES.join('|')}>              (default: 128)
   --gif-dither <${GIF_DITHER_LEVELS.join('|')}>       (default: none)
-  --gif-pause <${GIF_FINAL_PAUSE_MS.join('|')}>          Final frame pause in ms (default: 100)
+  --gif-pause <${GIF_FINAL_PAUSE_CHOICES.join('|')}>          Final frame pause in ms (default: 100)
   --webm-quality <0-1>                 WebM encoder quality (default: 0.8)
   --timeout-minutes <n>                Max time to wait for the export to finish (default: 15)
   --headed                             Show the browser window (for debugging)
@@ -228,9 +217,9 @@ async function main() {
 
   const fps = Math.max(MIN_PLAYBACK_FPS, Math.min(MAX_PLAYBACK_FPS, Math.round(Number(args.fps))));
   if (fps !== Number(args.fps)) console.log(`Note: --fps clamped to ${fps} (the animation panel allows ${MIN_PLAYBACK_FPS}-${MAX_PLAYBACK_FPS})`);
-  const size = parseNumericChoice(args.size ?? args['gif-max-dimension'] ?? '1280', PLAYBACK_SIZES, 'size');
-  const gifColorCount = parseNumericChoice(args['gif-colors']!, GIF_COLOR_COUNTS, 'gif-colors');
-  const gifFinalPauseMs = parseNumericChoice(args['gif-pause']!, GIF_FINAL_PAUSE_MS, 'gif-pause');
+  const size = parseNumericChoice(args.size ?? args['gif-max-dimension'] ?? '1280', PLAYBACK_QUALITY_CHOICES, 'size');
+  const gifColorCount = parseNumericChoice(args['gif-colors']!, GIF_COLOR_CHOICES, 'gif-colors');
+  const gifFinalPauseMs = parseNumericChoice(args['gif-pause']!, GIF_FINAL_PAUSE_CHOICES, 'gif-pause');
   const gifDitherLevel = args['gif-dither']!;
   if (!GIF_DITHER_LEVELS.includes(gifDitherLevel as (typeof GIF_DITHER_LEVELS)[number])) {
     fail(`--gif-dither must be one of: ${GIF_DITHER_LEVELS.join(', ')}`);
@@ -257,6 +246,9 @@ async function main() {
     if (Number.isNaN(parsed)) fail(`--${flagName} must be a number (got "${raw}")`);
     return parsed;
   };
+  // --hd-preset alone only changes the enhancement profile's multipliers, not the underlying
+  // sliders: to reproduce a click on the preset's button, the hdEnhance* fields start from the
+  // app's own table, before any --hd-* override.
   const presetDefaults = HD_PRESET_SLIDER_VALUES[args['hd-preset'] as keyof typeof HD_PRESET_SLIDER_VALUES];
   const hdOverrides = {
     hdEnhanceStrength: numOrUndefined('hd-strength', args['hd-strength']) ?? presetDefaults.strength,

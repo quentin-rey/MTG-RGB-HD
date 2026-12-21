@@ -68,6 +68,20 @@ import {
  *  WMS server stopped sending its CORS header. Nothing the user can act on — so say that, rather
  *  than sending them to check a connection that is working fine. */
 const isWmsCorsBlocked = (error: unknown) => error instanceof Error && error.message === WMS_CORS_BLOCKED;
+import {
+  DAY_MAX_STEP,
+  DEFAULT_PLAYBACK_FPS,
+  DEFAULT_PLAYBACK_QUALITY,
+  HD_PRESET_SLIDER_VALUES,
+  MAX_ANIMATION_EXPORT_FRAMES,
+  MAX_CUSTOM_RANGE_MS,
+  MAX_PLAYBACK_FPS,
+  MIN_CUSTOM_RANGE_MS,
+  MIN_PLAYBACK_FPS,
+  PLAYBACK_QUALITY_CHOICES,
+  type PlaybackQuality,
+  TEN_MINUTES_MS,
+} from './animationSettings';
 import { useDualMapLeaflet } from './useDualMapLeaflet';
 import { ExportModal } from './panels/ExportModal';
 import { HeaderInfoButton, HeaderOverflowButton, HeaderOverflowMenu } from './panels/HeaderMenus';
@@ -222,28 +236,12 @@ const DYNAMIC_TILE_STYLES = `
   }
 `;
 
-const TEN_MINUTES_MS = 10 * 60 * 1000;
-const MAX_ANIMATION_EXPORT_FRAMES = 73;
 /**
  * Playback and export share one ceiling: since the animation panel became the only way to obtain
  * a GIF or a WebM, capping playback lower would have quietly removed twelve-hour animations.
  * Preparing that many frames takes minutes, which is why the launch button spells the count out.
  */
 const MAX_ANIMATION_PLAYBACK_FRAMES = MAX_ANIMATION_EXPORT_FRAMES;
-const MIN_PLAYBACK_FPS = 4;
-const MAX_PLAYBACK_FPS = 12;
-const DEFAULT_PLAYBACK_FPS = 8;
-/**
- * Rendered frame sizes for playback. Each frame is a full render, so this trades preparation time
- * and memory against sharpness: 960 prepares about a third faster than 1280, 1600 about a third
- * slower. A whole sequence stays a few tens of megabytes at any of them.
- */
-const PLAYBACK_QUALITY_CHOICES = [960, 1280, 1600] as const;
-type PlaybackQuality = (typeof PLAYBACK_QUALITY_CHOICES)[number];
-const DEFAULT_PLAYBACK_QUALITY: PlaybackQuality = 1280;
-const MAX_CUSTOM_RANGE_MS = 12 * 60 * 60 * 1000;
-const MIN_CUSTOM_RANGE_MS = 1 * 60 * 60 * 1000;
-const DAY_MAX_STEP = (24 * 60) / 10 - 1;
 const CUSTOM_MIN_RANGE_STEPS = MIN_CUSTOM_RANGE_MS / TEN_MINUTES_MS;
 const CUSTOM_MAX_RANGE_STEPS = MAX_CUSTOM_RANGE_MS / TEN_MINUTES_MS;
 
@@ -424,58 +422,6 @@ function getAnimationExportKind(layers: ActiveLayers, baseProduct: BaseProduct):
   if (layers.vis) return 'vis';
   return 'ir';
 }
-
-const HD_PRESET_SLIDER_VALUES: Record<Exclude<HdEnhancementPreset, 'custom'>, {
-  highlightProtection: number;
-  localContrast: number;
-  noiseReduction: number;
-  radius: number;
-  saturationAdjust: number;
-  shadowProtection: number;
-  sharpen: number;
-  strength: number;
-}> = {
-  natural: {
-    highlightProtection: 0.38,
-    localContrast: 0.18,
-    noiseReduction: 0.18,
-    radius: 1.2,
-    saturationAdjust: 4,
-    shadowProtection: 0.28,
-    sharpen: 0.28,
-    strength: 0.28,
-  },
-  balanced: {
-    highlightProtection: 0.3,
-    localContrast: 0.25,
-    noiseReduction: 0.1,
-    radius: 1.4,
-    saturationAdjust: 8,
-    shadowProtection: 0.2,
-    sharpen: 0.4,
-    strength: 0.35,
-  },
-  punchy: {
-    highlightProtection: 0.2,
-    localContrast: 0.42,
-    noiseReduction: 0.08,
-    radius: 1.65,
-    saturationAdjust: 16,
-    shadowProtection: 0.16,
-    sharpen: 0.62,
-    strength: 0.52,
-  },
-  analyze: {
-    highlightProtection: 0.15,
-    localContrast: 0.5,
-    noiseReduction: 0.06,
-    radius: 1.85,
-    saturationAdjust: 2,
-    shadowProtection: 0.1,
-    sharpen: 0.72,
-    strength: 0.62,
-  },
-};
 
 export default function DualMapViewer() {
   const [sharedSnapshot] = useState<Partial<ShareSnapshot> | null>(() => readShareSnapshotFromUrl());

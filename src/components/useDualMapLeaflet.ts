@@ -33,6 +33,7 @@ import { type CanvasLayerWithUrls, EMPTY_IMAGE_DATA_URL, TILE_RETRY_JITTER } fro
 import { renderCityLabelsOnMap, selectVisibleCities } from './map/cityLabels';
 import { createCloudOnlyIrLayer } from './map/cloudOnlyLayer';
 import { createFireHotspotLayer } from './map/fireLayer';
+import { TileCache } from './map/tileCache';
 import {
   createIrFallbackBaseLayer,
   createIrOverlayLayer,
@@ -139,8 +140,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
   const irCloudOnlyLayerRef = useRef<L.GridLayer | null>(null);
   const fireHotspotLayerRef = useRef<L.GridLayer | null>(null);
   const overlayLayersRef = useRef<Map<OverlayId, L.TileLayer.WMS>>(new Map());
-  const fireHotspotTileCacheRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
-  const fireHotspotTileCacheOrderRef = useRef<string[]>([]);
+  const fireHotspotTileCacheRef = useRef(new TileCache());
   const fireHotspotThresholdDebounceRef = useRef<number | null>(null);
   const map2BordersRef = useRef<L.GeoJSON | null>(null);
   const map2DepartmentsRef = useRef<L.GeoJSON | null>(null);
@@ -193,8 +193,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
   const loadingNoStartTimeoutRef = useRef<number | null>(null);
   const loadingStuckTimeoutRef = useRef<number | null>(null);
   const loadingCycleRef = useRef(0);
-  const hybridTileCacheRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
-  const hybridTileCacheOrderRef = useRef<string[]>([]);
+  const hybridTileCacheRef = useRef(new TileCache());
   // Deliberately NOT kept in sync with the `initialMapView` prop via an effect: React's
   // useRef initial value is only honored on the very first render, so this permanently freezes
   // the shared-link/remembered position at mount time, which is exactly the "initial" semantics
@@ -973,7 +972,6 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
 
   useEffect(() => {
     hybridTileCacheRef.current.clear();
-    hybridTileCacheOrderRef.current = [];
 
     const map2 = map2Instance.current;
     if (!map2) return;
@@ -1145,7 +1143,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     if (irCloudOnlyLayerRef.current && map2.hasLayer(irCloudOnlyLayerRef.current)) {
       irCloudOnlyLayerRef.current.remove();
     }
-    irCloudOnlyLayerRef.current = createCloudOnlyIrLayer(map2Instance, hybridTileCacheRef, hybridTileCacheOrderRef, isoTime, irStyle, cloudOnlyIrVisMaskWeight, !isVisIrMode, cloudOnlyIrNightFloor);
+    irCloudOnlyLayerRef.current = createCloudOnlyIrLayer(map2Instance, hybridTileCacheRef.current, isoTime, irStyle, cloudOnlyIrVisMaskWeight, !isVisIrMode, cloudOnlyIrNightFloor);
     const unbindHybridLoading = bindLayerLoading(irCloudOnlyLayerRef.current);
     irCloudOnlyLayerRef.current.addTo(map2);
     irCloudOnlyLayerRef.current.setOpacity(effectiveCloudOnlyIrOpacity);
@@ -1194,7 +1192,7 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     if (fireHotspotLayerRef.current && map2.hasLayer(fireHotspotLayerRef.current)) {
       fireHotspotLayerRef.current.remove();
     }
-    fireHotspotLayerRef.current = createFireHotspotLayer(map2Instance, fireHotspotTileCacheRef, fireHotspotTileCacheOrderRef, isoTime, debouncedFireHotspotThresholds);
+    fireHotspotLayerRef.current = createFireHotspotLayer(map2Instance, fireHotspotTileCacheRef.current, isoTime, debouncedFireHotspotThresholds);
     fireHotspotLayerRef.current.addTo(map2);
     fireHotspotLayerRef.current.setOpacity(fireHotspotOpacity);
     // `fireHotspotOpacity` is applied by the opacity-sync effect below, which lists it. Adding it

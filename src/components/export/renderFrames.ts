@@ -36,10 +36,11 @@ import {
   getOverlayWmsParams,
 } from '../dualMapViewerShared';
 import type { Language } from '../i18n';
+import { buildWmsUrl, COMPACT_SOURCE_FORMAT, LOSSLESS_SOURCE_FORMAT } from '../wmsUrl';
 
 import { LABEL_FONT_STACK, type StandInBadge, applyTopInfoBadges, applyWatermark, getExportOverlayLocale } from './exportOverlay';
 import { applyHdEnhancement } from './hdEnhancement';
-import { COMPACT_SOURCE_FORMAT, LOSSLESS_SOURCE_FORMAT, WMS_TIME_UNAVAILABLE, buildWmsUrl, loadImage } from './wmsImage';
+import { WMS_TIME_UNAVAILABLE, loadImage } from './wmsImage';
 
 export type StillImageFormat = 'png' | 'jpeg';
 
