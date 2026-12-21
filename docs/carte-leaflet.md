@@ -111,7 +111,12 @@
   together on screen at low/mid zoom (Rhine-Ruhr, or Lille/Antwerp/Lyon/Turin
   at a wide Europe view) render dot+label pairs crammed on top of each other,
   which reads as "the city layer doesn't track zoom correctly" since
-  nearby-but-distinct cities become indistinguishable clutter. If you change
+  nearby-but-distinct cities become indistinguishable clutter. Dots far
+  enough apart can still have their names collide, a long name running into
+  the next city (Clermont-Ferrand into Lyon): the smaller city is also dropped
+  when its estimated label box (`estimateCityLabelBox`, no text measuring)
+  overlaps a kept one (`labelBoxesOverlap`). The box covers both renderers,
+  the export's font a pixel larger than the map's. If you change
   `minPopulation`/`hardLimit` per zoom, re-check crowded regions (Benelux/
   Rhineland, Po valley) still look decluttered rather than re-introducing the
   same clutter at a different city count. Separately: the `.city-label` CSS

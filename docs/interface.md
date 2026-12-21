@@ -114,6 +114,11 @@
 
 ## Mobile layout gotchas
 
+The time dock (`TimeDock`) sits 20 px above the bottom below `sm:`, 12 px
+above: at 96 vw it spans the corner where Leaflet puts the EUMETSAT
+attribution (17 px high), and would cover its top. An e2e test checks it at
+375 px, with the actions shown and hidden.
+
 The header (`DualMapViewer.tsx`) wraps onto multiple rows below `sm:` — it
 relies on `flex-wrap` at both the outer header row and the inner button-group
 level, with the button group forced to `w-full` on mobile so its own

@@ -20,6 +20,8 @@ import {
   sanitizeOverlays,
   sanitizeOverlayOpacity,
   sanitizeOverlayBlend,
+  estimateCityLabelBox,
+  labelBoxesOverlap,
   sanitizeRainMinimum,
   buildRainSld,
   getOverlayWmsParams,
@@ -479,5 +481,21 @@ describe('overlays', () => {
   it('floors a verified latest time to the 10-minute grid', () => {
     expect(floorToTenMinutes('2026-12-19T12:45')).toBe('2026-12-19T12:40');
     expect(floorToTenMinutes('2026-12-19T12:40')).toBe('2026-12-19T12:40');
+  });
+});
+
+describe('city labels', () => {
+  // Zoom 6: Clermont-Ferrand's dot sits 80 px left of Lyon's, the same height. The dots are far
+  // enough apart, the name is not (UX-10 in the audit).
+  it('sees a long name running into the next city', () => {
+    const lyon = estimateCityLabelBox(80, 0, 'Lyon', 6);
+    expect(labelBoxesOverlap(estimateCityLabelBox(0, 0, 'Clermont-Ferrand', 6), lyon)).toBe(true);
+    expect(labelBoxesOverlap(estimateCityLabelBox(0, 0, 'Vichy', 6), lyon)).toBe(false);
+  });
+
+  it('lets labels on separate lines be', () => {
+    const above = estimateCityLabelBox(0, 0, 'Clermont-Ferrand', 6);
+    expect(labelBoxesOverlap(above, estimateCityLabelBox(20, 40, 'Lyon', 6))).toBe(false);
+    expect(labelBoxesOverlap(above, estimateCityLabelBox(20, 20, 'Lyon', 6))).toBe(true);
   });
 });
