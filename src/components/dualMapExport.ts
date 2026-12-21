@@ -5,14 +5,15 @@
  * - `exportOverlay.ts`: badges and watermark;
  * - `hdEnhancement.ts`: the HD filter;
  * - `encodeGif.ts`, `encodeWebm.ts`: the two animation encoders.
+ *
+ * Loaded on demand (OPT-04 in the audit): import only types from here, and errors from
+ * `exportErrors.ts`, or the whole export goes back into the main bundle.
  */
 export { exportAnimationGif, type GifDitherLevel, type GifFinalPauseMs, type GifPaletteMode } from './export/encodeGif';
 export { exportAnimationWebm } from './export/encodeWebm';
 export {
   downloadSatellitePack,
   generateExportPreviews,
-  RENDER_CANCELLED,
   renderAnimationFrameBlobs,
   type StillImageFormat,
 } from './export/renderFrames';
-export { WMS_CORS_BLOCKED, WMS_TIME_UNAVAILABLE } from './export/wmsImage';

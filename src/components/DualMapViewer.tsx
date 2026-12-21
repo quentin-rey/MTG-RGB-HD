@@ -49,20 +49,11 @@ import {
   type MapViewState,
 } from './dualMapViewerShared';
 import { getTranslator, type Language } from './i18n';
-import {
-  downloadSatellitePack,
-  exportAnimationGif,
-  RENDER_CANCELLED,
-  WMS_TIME_UNAVAILABLE,
-  renderAnimationFrameBlobs,
-  exportAnimationWebm,
-  generateExportPreviews,
-  type GifDitherLevel,
-  type GifFinalPauseMs,
-  type GifPaletteMode,
-  type StillImageFormat,
-  WMS_CORS_BLOCKED,
-} from './dualMapExport';
+import type { GifDitherLevel, GifFinalPauseMs, GifPaletteMode, StillImageFormat } from './dualMapExport';
+import { RENDER_CANCELLED, WMS_CORS_BLOCKED, WMS_TIME_UNAVAILABLE } from './exportErrors';
+
+/** The export and its GIF encoder, out of the main bundle (OPT-04 in the audit). */
+const loadExport = () => import('./dualMapExport');
 
 /** The imagery is reachable but the browser refuses to let the page read its pixels, because the
  *  WMS server stopped sending its CORS header. Nothing the user can act on — so say that, rather
@@ -1159,6 +1150,13 @@ export default function DualMapViewer() {
     wasMapLoadingRef.current = isMapLoading;
   }, [isMapLoading]);
 
+  // Fetched ahead once the map has drawn, so the first export does not wait for it, and a tab left
+  // open across a deployment does not ask later for a file the site no longer has. A failure here
+  // is silent: the export asks again when it is needed, and reports it then.
+  useEffect(() => {
+    if (!isMapLoading) loadExport().catch(() => {});
+  }, [isMapLoading]);
+
   const handleTimeChange = (newTimeStr: string) => {
     if (requestPlaybackExit(() => handleTimeChange(newTimeStr))) return;
     setIsBackgroundRefresh(false);
@@ -1524,6 +1522,7 @@ export default function DualMapViewer() {
       // Slots MTG never published are dropped by the renderer; the frame list has to lose them too
       // or the timestamps on screen would drift off the images being shown.
       let skippedFrames: string[] = [];
+      const { renderAnimationFrameBlobs } = await loadExport();
       const blobs = await renderAnimationFrameBlobs({
         onSkippedFrames: (times) => { skippedFrames = times; },
         frameTimes: frames,
@@ -1650,7 +1649,7 @@ export default function DualMapViewer() {
     setPlaybackDownloadFormat(format);
     setPlaybackDownloadProgress(0);
     try {
-      const { saveAs } = await import('file-saver');
+      const [{ saveAs }, { exportAnimationGif, exportAnimationWebm }] = await Promise.all([import('file-saver'), loadExport()]);
       // Resolution and speed are the playback's, deliberately: the promise of this button is that
       // the file is the animation you just watched, so offering a second set would break it.
       const shared = {
@@ -1976,6 +1975,7 @@ export default function DualMapViewer() {
     setIsPreviewLoading(true);
 
     try {
+      const { generateExportPreviews } = await loadExport();
       const results = await generateExportPreviews({ ...base, requestedKinds: availableExportKinds });
       // Closed while they were drawn: nobody will see them (rule 12).
       if (!isExportModalOpenRef.current) {
@@ -2040,6 +2040,7 @@ export default function DualMapViewer() {
     setDownloadProgress(0);
 
     try {
+      const { downloadSatellitePack } = await loadExport();
       await downloadSatellitePack({
         ...base,
         requestedKinds,

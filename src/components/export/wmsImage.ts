@@ -1,3 +1,5 @@
+import { WMS_CORS_BLOCKED, WMS_TIME_UNAVAILABLE } from '../exportErrors';
+
 /**
  * Loads a tile the export pipeline can actually read back. Every canvas step here — compositing,
  * the HD enhancement pass, `toBlob` — needs pixel access, which the browser only grants for
@@ -9,8 +11,6 @@
  * Distinguishing the two is what lets the UI stop blaming the user's connection for an upstream
  * misconfiguration.
  */
-export const WMS_CORS_BLOCKED = 'wms-cors-blocked';
-
 function isReachableWithoutCors(url: string): Promise<boolean> {
   return new Promise((resolve) => {
     const probe = new Image();
@@ -43,9 +43,6 @@ function loadImageOnce(url: string): Promise<HTMLImageElement> {
     img.src = url;
   });
 }
-
-/** The slot exists in the request but not in the archive — see `WMS_TIME_UNAVAILABLE`. */
-export const WMS_TIME_UNAVAILABLE = 'wms-time-unavailable';
 
 /**
  * An `<img>` that fails tells you nothing about why. GeoServer in particular answers a request for

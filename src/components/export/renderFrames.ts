@@ -35,12 +35,13 @@ import {
   DEFAULT_RAIN_MINIMUM,
   getOverlayWmsParams,
 } from '../dualMapViewerShared';
+import { RENDER_CANCELLED, WMS_TIME_UNAVAILABLE } from '../exportErrors';
 import type { Language } from '../i18n';
 import { buildWmsUrl, COMPACT_SOURCE_FORMAT, LOSSLESS_SOURCE_FORMAT } from '../wmsUrl';
 
 import { LABEL_FONT_STACK, type StandInBadge, applyTopInfoBadges, applyWatermark, getExportOverlayLocale } from './exportOverlay';
 import { applyHdEnhancement } from './hdEnhancement';
-import { WMS_TIME_UNAVAILABLE, loadImage } from './wmsImage';
+import { loadImage } from './wmsImage';
 
 export type StillImageFormat = 'png' | 'jpeg';
 
@@ -846,8 +847,6 @@ type RenderAnimationFramesOptions = Omit<DownloadSatellitePackOptions, 'requeste
  * export here is a fixed sequence of pre-rendered stills replayed at `fps`, not a live capture of
  * a continuously-redrawing map, since each frame requires its own round-trip to the WMS endpoint.
  */
-export const RENDER_CANCELLED = 'render-cancelled';
-
 export async function renderAnimationFrameBlobs(options: RenderAnimationFramesOptions): Promise<Blob[]> {
   const { frameTimes, kind, maxDimension, onFrameProgress, onSkippedFrames, signal, ...shared } = options;
   const frameBlobs: Blob[] = [];
