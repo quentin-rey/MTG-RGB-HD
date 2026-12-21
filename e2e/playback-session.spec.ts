@@ -103,7 +103,7 @@ for (const { format, magic } of [
 
 // Recorded in real time, the video used to slow down with the page: a hidden tab's timers fire
 // once a second at most, which is what this page's timers do from the click on.
-test('a WebM made while timers are slowed keeps its speed', async ({ page }) => {
+test('a WebM made while timers are slowed keeps its speed', async ({ page, playwright }) => {
   const { play } = await startAnimation(page);
   await play();
   await expect(frames(page)).toBeVisible({ timeout: 30_000 });
@@ -117,7 +117,7 @@ test('a WebM made while timers are slowed keeps its speed', async ({ page }) => 
   ]);
   const bytes = (await readFile(await download.path())).toString('base64');
 
-  const video = await page.evaluate(async (base64) => {
+  const readVideo = async (base64: string) => {
     const blob = new Blob([Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))], { type: 'video/webm' });
     const element = document.createElement('video');
     element.muted = true;
@@ -135,11 +135,19 @@ test('a WebM made while timers are slowed keeps its speed', async ({ page }) => 
     const context = canvas.getContext('2d')!;
     context.drawImage(element, element.videoWidth / 2, element.videoHeight / 2, 1, 1, 0, 0, 1, 1);
     return { duration: element.duration, width: element.videoWidth, pixel: [...context.getImageData(0, 0, 1, 1).data] };
-  }, bytes);
+  };
+  const video = await page.evaluate(readVideo, bytes);
   // 19 frames at 4 per second.
   expect(video.duration).toBeCloseTo(19 / 4, 1);
   expect(video.width).toBe(960);
-  // The simulated image's colour, not black: the frame at 4 s really decoded.
-  expect(video.pixel[0]).toBeGreaterThan(80);
-  expect(video.pixel[0]).toBeGreaterThan(video.pixel[2]);
+
+  // The simulated image's colour, not black: the frame at 4 s was really encoded. Always read in
+  // Chromium: WebKit on Linux draws any video as empty in a canvas, one made by Chromium included.
+  const chromium = await playwright.chromium.launch();
+  const reader = await chromium.newPage();
+  await reader.goto(page.url().split('?')[0]);
+  const { pixel } = await reader.evaluate(readVideo, bytes);
+  await chromium.close();
+  expect(pixel[0]).toBeGreaterThan(80);
+  expect(pixel[0]).toBeGreaterThan(pixel[2]);
 });
