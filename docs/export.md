@@ -115,10 +115,11 @@ fire layer and the overlays on top like any other kind
 (`getExportKindProduct`). The animation renders the same kind, with compact
 sources.
 
-**Overlays are drawn over every kind, as published.** Lightning goes into
-the shared overlay canvas after the fire hotspots and before the borders and
-cities, the map's order, and adds `+FOUDRE` / `+LIGHTNING` to the layer badge.
-It is always fetched as a transparent PNG, compact sources or not. Each frame
+**Overlays are drawn over every kind, as published.** Rain, then lightning,
+go into the shared overlay canvas after the fire hotspots and before the
+borders and cities, the map's order, and each adds its name to the layer badge
+(`+PLUIE` / `+RAIN`, `+FOUDRE` / `+LIGHTNING`). Each is always fetched as a
+transparent PNG, compact sources or not. Each frame
 decides with its own time (`getDrawnOverlays`), so an animation crossing the
 layer's first image only draws it from there. An overlay that fails to load
 costs the overlay, not the frame: the badge then leaves it out.

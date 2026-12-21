@@ -360,7 +360,7 @@ function getExportOverlayLocale(language: Language): ExportOverlayLocale {
       layerLabelPlural: 'LAYERS',
       dateUtcLabel: 'UTC DATE',
       fireHotspotSuffix: 'FIRE',
-      overlaySuffix: { lightning: 'LIGHTNING' },
+      overlaySuffix: { precipitation: 'RAIN', lightning: 'LIGHTNING' },
       nightFallbackLabel: 'SUN BELOW HORIZON',
       nightFallbackValue: { ir: 'SHOWN IN IR 10.5', geocolour: 'SHOWN IN GEOCOLOUR' },
     };
@@ -372,7 +372,7 @@ function getExportOverlayLocale(language: Language): ExportOverlayLocale {
     layerLabelPlural: 'COUCHES',
     dateUtcLabel: 'DATE UTC',
     fireHotspotSuffix: 'FEUX',
-    overlaySuffix: { lightning: 'FOUDRE' },
+    overlaySuffix: { precipitation: 'PLUIE', lightning: 'FOUDRE' },
     nightFallbackLabel: 'SOLEIL SOUS L\'HORIZON',
     nightFallbackValue: { ir: 'AFFICHÉ EN IR 10.5', geocolour: 'AFFICHÉ EN GEOCOLOUR' },
   };

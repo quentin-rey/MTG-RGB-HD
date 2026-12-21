@@ -78,10 +78,10 @@
 
 - **The overlays button** (`OverlaysPanel`, "Calques") holds everything laid
   over the imagery: the fire hotspots and each entry of `OVERLAYS`
-  (lightning). One button whatever their number: at 375 px the bar has room
+  (rain, lightning). One button whatever their number: at 375 px the bar has room
   for one more button, not one per overlay. It turns blue while anything is
-  drawn, with one dot per overlay on (orange for fires, yellow for
-  lightning). In the panel, fires keep their thresholds; an overlay ticked
+  drawn, with one dot per overlay on (orange for fires, green for rain,
+  yellow for lightning). In the panel, fires keep their thresholds; an overlay ticked
   shows its legend, redrawn from EUMETSAT's scale so the colours read the
   same, in French and English. Before its first image the box is disabled and
   says from when data exist. A new overlay adds a section here, not a button.

@@ -39,6 +39,8 @@ is centered on France; the map can be freely panned over Europe and Africa.
   imagery, on any base:
   - **Fire hotspots** (Fire Temperature RGB) with live-adjustable detection
     thresholds (opacity, sensitivity, minimum brightness)
+  - **Rain** (H SAF H40B, rain rate in mm/h from infrared calibrated by
+    microwave passes, from 23 July 2026), with its legend
   - **Lightning** (Lightning Imager, flashes per 2 km pixel over 5 minutes,
     from 30 May 2025), with its legend
 
@@ -71,8 +73,9 @@ loads none of it.
   map with an optional boomerang, then download exactly what you just watched
   as a GIF or a WebM — no second render. GIF palette/dithering, final pause
   and WebM quality live in the panel's collapsible **File settings**
-- Borders, departments, cities, the fire hotspot and lightning layers, and a
-  source watermark are baked directly into every export, at every resolution
+- Borders, departments, cities, the fire hotspot, rain and lightning layers,
+  and a source watermark are baked directly into every export, at every
+  resolution
 - Resolution- and timestamp-tagged filenames that always match what you get
 
 ### User Experience
@@ -264,7 +267,7 @@ that *increases* file size, so it's not a size-reduction lever.
 4. **Add Overlays**: Enable borders, departments, and cities from the Adjustments
    panel
 5. **Spot fires and storms**: Click the overlays button ("Calques") to switch
-   on fire hotspots or lightning, and tune the fire opacity/sensitivity/
+   on fire hotspots, rain or lightning, and tune the fire opacity/sensitivity/
    brightness thresholds live against the current view
 6. **Export a still**: Click "Export" to open the export modal. You preview
    each available format as a thumbnail, pick a file format (PNG/JPEG) and

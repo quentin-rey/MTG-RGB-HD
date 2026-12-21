@@ -7,6 +7,8 @@ export const LAYER_FIRETEMP = 'mtg_fd:rgb_firetemperature';
 export const LAYER_GEOCOLOUR = 'mtg_fd:rgb_geocolour';
 /** Lightning Imager, Accumulated Flash Area: flashes per 2 km pixel over 5 minutes, transparent elsewhere. */
 export const LAYER_LIGHTNING = 'mtg_fd:li_afa';
+/** Rain rate in mm/h, from FCI infrared calibrated by microwave passes (H SAF H40B), transparent where dry. */
+export const LAYER_PRECIPITATION = 'mtg_fd:h40b';
 export const IR_STYLES = [
   { id: 'mtg_fd:mtg_fd_ir105_hrfi_style_02', labelKey: 'irStyleRainbow' },
   { id: 'mtg_fd:mtg_fd_ir105_hrfi_style_01', labelKey: 'irStyleMagma' },
@@ -129,7 +131,7 @@ export function sanitizeBaseProduct(input: unknown): BaseProduct {
  * borders and cities, on the map and in the export alike. One entry per overlay: a new one needs
  * its WMS layer, its first published time and its texts, not a new code path.
  */
-export type OverlayId = 'lightning';
+export type OverlayId = 'precipitation' | 'lightning';
 
 export type OverlayDefinition = {
   wmsLayer: string;
@@ -140,7 +142,9 @@ export type OverlayDefinition = {
   archiveStart: string;
 };
 
+// Key order is drawing order: rain areas first, lightning dots on top of them.
 export const OVERLAYS: Record<OverlayId, OverlayDefinition> = {
+  precipitation: { wmsLayer: LAYER_PRECIPITATION, archiveStart: '2026-07-23T00:00' },
   lightning: { wmsLayer: LAYER_LIGHTNING, archiveStart: '2025-05-30T15:00' },
 };
 
