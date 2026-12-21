@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { stubImagery, viewLink, type ImageRequest } from './wms';
+import { PREVIEW_SIZE, stubImagery, viewLink, type ImageRequest } from './wms';
 
 /**
  * The animation and the export previews fetch RGB and VIS as image/vnd.jpeg-png, about ten times
@@ -51,7 +51,7 @@ test('animation and previews ask for compact images, the still export for PNG', 
   await page.getByRole('button', { name: 'Animation', exact: true }).click();
   await page.getByRole('button', { name: /^Lire l'animation/ }).click();
   await expect(page.getByLabel('Mettre en pause')).toBeVisible({ timeout: 90_000 });
-  const frames = since(mark).filter((request) => request.width > 256);
+  const frames = since(mark).filter((request) => request.width > PREVIEW_SIZE);
   expect(frames.filter(isColour).length).toBeGreaterThan(0);
   expect(frames.filter(isColour).every((request) => request.format === COMPACT), JSON.stringify(frames)).toBe(true);
   expect(frames.filter(isIr).every((request) => request.format === 'image/png')).toBe(true);

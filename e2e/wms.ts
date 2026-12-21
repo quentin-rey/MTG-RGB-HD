@@ -1,6 +1,12 @@
 import { crc32, deflateSync } from 'node:zlib';
 import type { BrowserContext, Page } from '@playwright/test';
 
+/**
+ * The longest side of the export window's previews. They load in the background once it opens:
+ * a wider request is a real export or an animation frame, a narrower one a preview or a map tile.
+ */
+export const PREVIEW_SIZE = 360;
+
 /** The colour of every simulated satellite image. `saturate(160%)` turns it into (135, 87, 39). */
 export const STUB_COLOR: [number, number, number] = [120, 90, 60];
 

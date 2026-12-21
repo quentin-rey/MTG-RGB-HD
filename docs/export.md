@@ -7,7 +7,11 @@
   `wmsImage.ts` (loading with retries, failure diagnosis; the URLs come from
   `wmsUrl.ts`, shared with the map),
   `exportOverlay.ts` (badges and watermark), `hdEnhancement.ts`,
-  `encodeGif.ts` and `encodeWebm.ts`. A canvas-based export pipeline,
+  `encodeGif.ts` and `encodeWebm.ts`. Loaded on demand, as its own chunk
+  (`loadExport` in `DualMapViewer.tsx`), and fetched ahead once the map has
+  drawn: import only types from it, and take the error messages from
+  `exportErrors.ts`, or it goes back into the main bundle. A canvas-based
+  export pipeline,
   independent of the live Leaflet maps. Builds WMS image requests directly
   (`buildWmsUrl`), composites layers on `<canvas>`, applies the HD-enhancement
   algorithm (`applyHdEnhancement`: sharpen/local-contrast/highlight-shadow
