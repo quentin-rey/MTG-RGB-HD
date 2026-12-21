@@ -28,3 +28,11 @@ void stylesReady().then(() => {
     </StrictMode>,
   );
 });
+
+// After the page's own files, so that a first visit's map does not share the network with it. The
+// app works the same without it: a refusal (private browsing, old browser) is not worth a message.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  const register = () => { navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {}); };
+  if (document.readyState === 'complete') register();
+  else window.addEventListener('load', register, { once: true });
+}

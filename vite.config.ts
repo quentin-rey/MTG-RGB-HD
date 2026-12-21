@@ -1,6 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { readFileSync } from 'fs';
+import { createHash } from 'crypto';
+import { readdirSync, readFileSync, writeFileSync } from 'fs';
 import path from 'path';
 import { defineConfig, type Plugin } from 'vite';
 import { fileURLToPath } from 'url';
@@ -42,11 +43,35 @@ const contentSecurityPolicy = (): Plugin => ({
   ],
 });
 
+/**
+ * Writes dist/sw.js from src/serviceWorker.js, with the files to keep and a version drawn from
+ * their contents. The borders and departments stay out: 2 MB most visitors never ask for.
+ */
+const serviceWorker = (): Plugin => ({
+  name: 'service-worker',
+  apply: 'build',
+  writeBundle: ({ dir }) => {
+    const dist = dir ?? path.resolve(__dirname, 'dist');
+    const files = [
+      ...readdirSync(path.join(dist, 'assets')).map((name) => `assets/${name}`).sort(),
+      'data/cities.json', 'favicon.svg', 'favicon-48.png', 'icon-192.png', 'site.webmanifest',
+    ];
+    const source = readFileSync(path.resolve(__dirname, 'src/serviceWorker.js'), 'utf8');
+    const hash = createHash('sha256').update(source);
+    for (const file of ['index.html', ...files]) hash.update(file).update(readFileSync(path.join(dist, file)));
+    // './' is the page itself, as visitors ask for it.
+    const list = JSON.stringify(['./', ...files]);
+    writeFileSync(path.join(dist, 'sw.js'), source
+      .replace("'__VERSION__'", () => JSON.stringify(hash.digest('hex').slice(0, 12)))
+      .replace("['__FILES__']", () => list));
+  },
+});
+
 export default defineConfig(() => {
   return {
     base: '/MTG-RGB-HD/',
     define: { __APP_VERSION__: JSON.stringify(version) },
-    plugins: [react(), tailwindcss(), contentSecurityPolicy()],
+    plugins: [react(), tailwindcss(), contentSecurityPolicy(), serviceWorker()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
