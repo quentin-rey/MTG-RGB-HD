@@ -1193,11 +1193,15 @@ export function useDualMapLeaflet(args: UseDualMapLeafletArgs) {
     if (!map2Ref.current) return;
     if (map2Instance.current) return;
 
+    // Reduced motion (A11Y-11): zoom jumps instead of scaling, tiles appear without a fade and a
+    // pan stops where the finger lifts.
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     const map2 = L.map(map2Ref.current, {
       center: DEFAULT_MAP_CENTER,
       zoom: 6,
       zoomControl: false,
       attributionControl: false,
+      ...(reduceMotion ? { zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false, inertia: false } : {}),
     });
 
     const rememberedMapView = initialMapViewRef.current;

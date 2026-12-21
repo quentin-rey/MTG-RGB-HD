@@ -36,6 +36,7 @@ export const STORAGE_KEYS = {
   overlays: 'mtg_overlays',
   overlayOpacity: 'mtg_overlay_opacity',
   overlayBlend: 'mtg_overlay_blend',
+  shortcutsEnabled: 'mtg_shortcuts_enabled',
   rainMinimum: 'mtg_rain_minimum',
   autoReduceVisAtNight: 'mtg_auto_reduce_vis_night',
   autoUpdate: 'mtg_auto_update',

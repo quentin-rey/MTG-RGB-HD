@@ -116,6 +116,9 @@ loads none of it.
   | `Shift` + `S` | Copy share link |
   | `?` | Toggle help modal |
 
+  The single-key shortcuts can be turned off in the Help window (`?`). The
+  arrow keys stay on; with the map focused, they pan it.
+
 ---
 
 ## Tech Stack

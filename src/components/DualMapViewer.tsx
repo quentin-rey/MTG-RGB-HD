@@ -564,6 +564,15 @@ export default function DualMapViewer() {
     if (sharedSnapshot?.language === 'fr' || sharedSnapshot?.language === 'en') return sharedSnapshot.language;
     return 'fr';
   });
+  // One-letter shortcuts can be turned off (WCAG 2.1.4): a voice command or a stray key would
+  // otherwise trigger them. The reader's own choice, like the language: never from a link.
+  const [shortcutsEnabled, setShortcutsEnabled] = useState<boolean>(() => (
+    readStoredJson<unknown>(STORAGE_KEYS.shortcutsEnabled, true) !== false
+  ));
+  const chooseShortcutsEnabled = (next: boolean) => {
+    setShortcutsEnabled(next);
+    safeSetLocalStorage(STORAGE_KEYS.shortcutsEnabled, JSON.stringify(next));
+  };
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
     const stored = readStoredJson<unknown>(STORAGE_KEYS.themeMode, null);
     if (stored === 'dark' || stored === 'light' || stored === 'auto') return stored;
@@ -2182,7 +2191,7 @@ export default function DualMapViewer() {
   const shortcutActionsRef = useRef({
     handleTimeChange, isMapLocked, jumpToLatest, notifyMapLocked, openExportModal, requestPlaybackExit,
     resetAdjustments, setFireHotspotEnabled, setIsAdjustmentsOpen, setIsAnimationPanelOpen, setIsHelpOpen,
-    setIsInfoOpen, shareCurrentViewWithFeedback,
+    setIsInfoOpen, shareCurrentViewWithFeedback, shortcutsEnabled,
   });
   // Writes a ref, never state: the rule sees the stored setState functions and assumes they are
   // being called. Runs after every render deliberately — keeping the handlers current is the point.
@@ -2191,13 +2200,16 @@ export default function DualMapViewer() {
     shortcutActionsRef.current = {
       handleTimeChange, isMapLocked, jumpToLatest, notifyMapLocked, openExportModal, requestPlaybackExit,
       resetAdjustments, setFireHotspotEnabled, setIsAdjustmentsOpen, setIsAnimationPanelOpen, setIsHelpOpen,
-      setIsInfoOpen, shareCurrentViewWithFeedback,
+      setIsInfoOpen, shareCurrentViewWithFeedback, shortcutsEnabled,
     };
   });
 
   useEffect(() => {
     const handleGlobalShortcuts = (event: KeyboardEvent) => {
       const actions = shortcutActionsRef.current;
+      // Every shortcut here is a character key, `?` and Shift+S included. The arrows, not
+      // characters, stay with the time dock.
+      if (!actions.shortcutsEnabled) return;
       const target = event.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase() ?? '';
       const isEditable = target?.isContentEditable || tag === 'input' || tag === 'textarea' || tag === 'select';
@@ -2691,7 +2703,15 @@ export default function DualMapViewer() {
         </div>
       </main>
 
-      <HelpModal helpRef={helpRef} isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} t={t} theme={resolvedTheme} />
+      <HelpModal
+        helpRef={helpRef}
+        isOpen={isHelpOpen}
+        onClose={() => setIsHelpOpen(false)}
+        shortcutsEnabled={shortcutsEnabled}
+        onShortcutsEnabledChange={chooseShortcutsEnabled}
+        t={t}
+        theme={resolvedTheme}
+      />
       <InfoModal infoRef={infoRef} isOpen={isInfoOpen} onClose={() => setIsInfoOpen(false)} t={t} theme={resolvedTheme} />
 
       <HeaderOverflowMenu
