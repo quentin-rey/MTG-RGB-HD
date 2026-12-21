@@ -2242,6 +2242,15 @@ export default function DualMapViewer() {
       const key = event.key;
       const lowerKey = key.toLowerCase();
 
+      // A modal window covers an inert page: nothing acts behind it, and no second window opens
+      // over it, whose closing would hand the page back under the other one (A11Y-04). `I` and `?`
+      // still close their own window.
+      if (document.querySelector('[aria-modal="true"]')) {
+        if (lowerKey === 'i') actions.setIsInfoOpen(false);
+        if (key === '?') actions.setIsHelpOpen(false);
+        return;
+      }
+
       if (event.shiftKey && lowerKey === 's') {
         event.preventDefault();
         void actions.shareCurrentViewWithFeedback();
@@ -2757,7 +2766,7 @@ export default function DualMapViewer() {
       </div>
 
       {shareToastMessage && (
-        <div className={`fixed left-1/2 -translate-x-1/2 top-20 sm:top-24 z-[610] pointer-events-none px-4 py-2 text-xs rounded-md border shadow-xl backdrop-blur-md ${
+        <div data-modal-exempt className={`fixed left-1/2 -translate-x-1/2 top-20 sm:top-24 z-[610] pointer-events-none px-4 py-2 text-xs rounded-md border shadow-xl backdrop-blur-md ${
           resolvedTheme === 'light'
             ? 'bg-white/95 border-slate-300 text-slate-800'
             : 'bg-black/70 border-white/15 text-slate-100'
