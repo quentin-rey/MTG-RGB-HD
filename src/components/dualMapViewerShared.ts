@@ -1294,3 +1294,26 @@ export function computeCloudOnlyIrRgba(
 
   return out;
 }
+
+export function clampMapView(input: MapViewState | null | undefined): MapViewState | null {
+  if (!input) return null;
+  const lat = Number(input.lat);
+  const lng = Number(input.lng);
+  const zoom = Number(input.zoom);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(zoom)) return null;
+  return {
+    lat: Math.max(-85, Math.min(85, lat)),
+    lng: Math.max(-180, Math.min(180, lng)),
+    zoom: Math.max(3, Math.min(11, Math.round(zoom))),
+  };
+}
+
+export function getAnimationExportKind(layers: ActiveLayers, baseProduct: BaseProduct): ExportKind {
+  if (baseProduct === 'fog') return 'fog';
+  if (layers.rgb && layers.vis && layers.ir) return 'hybrid';
+  if (layers.rgb && layers.vis) return 'hd';
+  if (layers.vis && layers.ir) return 'sandwich';
+  if (layers.rgb) return 'rgb';
+  if (layers.vis) return 'vis';
+  return 'ir';
+}

@@ -2,7 +2,7 @@
 
 ## Image freshness
 
-`latestAvailableTime` (state in `DualMapViewer.tsx`) is the single source of
+`latestAvailableTime` (state in `useLatestImageTime.ts`) is the single source of
 truth for "what is the newest image that actually exists", and `isAtLatest`
 is the single predicate derived from it. Everything freshness-related reads
 those two: the amber "Image passée" badge (issue #52), auto-update (issue

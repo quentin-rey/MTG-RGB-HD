@@ -115,13 +115,34 @@ The app is not split by "feature folders" — it's split by **concern**, with
   show in `ErrorToast` (`role="alert"`), which stays until dismissed and is
   cleared when the user tries again. Don't use `window.alert`: it blocks the
   page and ignores the theme.
+- **The viewer's hooks**, called by `DualMapViewer.tsx` in this order, each
+  taking what the previous ones return:
+  - `useLatestImageTime.ts` — the newest image, its probes, auto-update and
+    "Dernier" (see `temps-et-fraicheur.md`). It runs after `useDualMapLeaflet`,
+    which gives it the layers on screen; `currentTime` therefore stays in the
+    viewer, since the map needs it first.
+  - `usePlaybackSettings.ts` — what the animation panel sets, with the custom
+    range in `useCustomAnimationRange.ts`. `animationRange.ts` (no React) turns
+    a range into frame times.
+  - `usePlayback.ts` — the animation session: frames, cache, playback, file
+    download, and `requestPlaybackExit`. The action given to it must be the
+    unguarded one (`applyTimeChange`, not `handleTimeChange`): it runs from a
+    render where the animation is still on, and would ask again.
+  - `useExportModal.ts` — the still export: selection, previews, download.
+  - `useGlobalShortcuts.ts` — the one-letter shortcuts.
+
+  `renderSettings` in the viewer is the one list of what the map shows; every
+  export and animation gets it through `buildRenderOptions`, whose type
+  (`ExportSource`) has no optional field. A new setting that changes the
+  pixels goes there, and in `buildPlaybackRenderKey` in `usePlayback.ts`, or a
+  closed animation would be replayed without it.
 - **`i18n.ts`** — flat FR/EN string dictionaries plus `getTranslator`; no i18n
   framework, just a keyed lookup object.
 
 ## State flow
 
-`DualMapViewer.tsx` is the single source of truth: it composes
-`useImageAdjustments`, `useViewerPanelsState`, and `useDualMapLeaflet`,
+`DualMapViewer.tsx` is the single source of truth: it holds the view (layers,
+product, overlays, time, theme, language) and composes the hooks,
 derives `ActiveLayers`/`ExportKind` combinations via helpers from
 `dualMapViewerShared.ts`, and passes everything down as props to the panel
 components and the export functions. There is no global state
