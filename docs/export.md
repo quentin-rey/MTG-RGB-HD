@@ -36,20 +36,19 @@
   `exportAnimationGif` and `exportAnimationWebm` share their frame-rendering
   step (`renderAnimationFrameBlobs`, 0-45% progress): one still per
   `frameTimes` entry through the exact same WMS-fetch pipeline as a single
-  still export. This is unlike a live capture (a
-  `requestAnimationFrame` loop redrawing already-loaded maps in real
-  time) — here each animation frame needs its own round-trip to the WMS
-  endpoint, so there's nothing to capture live; a video export is a fixed
-  sequence of pre-rendered stills replayed into a `<canvas>` at `fps` and
-  captured via `MediaRecorder`/`canvas.captureStream()` (45-100% progress).
-  Don't bring a real-time capture pattern here without accounting
-  for that difference. `exportAnimationWebm` renders its frames as opaque
-  JPEG (`imageFormat: 'jpeg'`, unlike the GIF export's default PNG) since
-  VP8/VP9 has no alpha channel — a transparent PNG frame (e.g. panned past
-  WMS coverage) would let the previous frame's pixels show through at the
-  edges instead of a clean opaque background. It throws `'webm-unsupported'`
-  if the browser has no WebM `MediaRecorder` support at all (some Safari
-  versions) — `usePlayback.ts`'s `downloadPlaybackAnimation` catches that specific
+  still export. `exportAnimationWebm` encodes those stills with
+  WebCodecs (`VideoEncoder`, VP9 then VP8), each with its own timestamp, and
+  `webmMuxer.ts` writes the file. It used to replay them into a `<canvas>`
+  recorded by `MediaRecorder` in real time: a hidden tab's timers fire once a
+  second, so a 4.75 s video came out 18 s long. That path is kept only for
+  browsers without WebCodecs. Keep the muxer's sizes compact: browsers
+  recognise WebM by `DocType` being in the first 38 bytes. The frames are
+  opaque JPEG (`imageFormat: 'jpeg'`, unlike the GIF export's default PNG)
+  since VP8/VP9 has no alpha channel here: a transparent PNG frame (panned past
+  WMS coverage) would let the previous frame show through at the edges.
+  It throws `'webm-unsupported'`
+  if the browser can neither encode nor record WebM —
+  `usePlayback.ts`'s `downloadPlaybackAnimation` catches that specific
   message to show a dedicated "not supported" alert instead of the generic
   export-failed one.
   The RGB+VIS ("hd" kind, badge/filename now say "RGB+VIS" without "HD" unless
