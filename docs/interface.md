@@ -12,15 +12,19 @@
 - **`useViewerPanelsState.ts`** — generic open/close + click-outside/Escape
   handling for the six modal/panel surfaces (adjustments, export,
   overlays, help, info, header overflow menu).
-- **`dualMapViewerPanels.tsx`** — presentational components for those panels:
-  `TimeDock`, `AdjustmentsPanel`, `OverlaysPanel`, `InfoModal`,
-  `ExportModal` (still images only since issue #78 — GIF and WebM moved to
-  `TimeDock`'s animation panel, which owns the range, quality, speed,
-  boomerang, transport and the two download buttons), `PlaybackExitModal`,
-  `ZoomControl`,
-  `HeaderInfoButton`, `HeaderOverflowButton`/
-  `HeaderOverflowMenu`, `HelpModal`, `Map2TitleBadge`, `Map2ControlBar`. Pure
-  props-in, callbacks-out — no state of their own beyond local UI concerns.
+- **`panels/`** — presentational components for those panels, one file per
+  panel or group: `TimeDock.tsx`, `AdjustmentsPanel.tsx`, `OverlaysPanel.tsx`
+  (with the overlay legends), `InfoModal.tsx`, `ExportModal.tsx` (still
+  images only since issue #78 — GIF and WebM moved to `TimeDock`'s animation
+  panel, which owns the range, quality, speed, boomerang, transport and the
+  two download buttons), `PlaybackExitModal.tsx`, `HelpModal.tsx`,
+  `HeaderMenus.tsx` (`HeaderInfoButton`, `HeaderOverflowButton`,
+  `HeaderOverflowMenu`), `MapControls.tsx` (`Map2ControlBar`, which opens the
+  adjustments and overlays panels, `ZoomControl`, `Map2TitleBadge`,
+  `ImageryUnavailableBanner`, `ErrorToast`), and `modal.ts` (`useModalDialog`,
+  `UiTheme`). Panels import from `modal.ts`, never from each other, except the
+  control bar opening its two panels. Pure props-in, callbacks-out — no state
+  of their own beyond local UI concerns.
   Two different panel shapes coexist on purpose:
   - **Centered `fixed inset-0` modals** (Info/Help/Export/FireHotspot/
     HeaderOverflow): a small always-visible trigger button plus a separate
@@ -182,7 +186,7 @@ and unlike the indicator it takes clicks ("Réessayer").
 
 - **Modal windows** (A11Y-04): Info, Help, Export, More options and the
   leave-the-animation confirmation are `role="dialog"` with `aria-modal` and
-  `aria-labelledby` on their title. `useModalDialog` (`dualMapViewerPanels.tsx`)
+  `aria-labelledby` on their title. `useModalDialog` (`panels/modal.ts`)
   makes the rest of the page `inert` while one is open, sibling by sibling
   from the panel up to `<body>`, moves focus into it, keeps Tab inside, and
   gives focus back to where it was on close. Not a native `<dialog>`: its top

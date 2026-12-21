@@ -69,21 +69,13 @@ import {
  *  than sending them to check a connection that is working fine. */
 const isWmsCorsBlocked = (error: unknown) => error instanceof Error && error.message === WMS_CORS_BLOCKED;
 import { useDualMapLeaflet } from './useDualMapLeaflet';
-import {
-  ErrorToast,
-  ExportModal,
-  HeaderInfoButton,
-  HeaderOverflowButton,
-  HeaderOverflowMenu,
-  HelpModal,
-  InfoModal,
-  Map2ControlBar,
-  ImageryUnavailableBanner,
-  Map2TitleBadge,
-  PlaybackExitModal,
-  TimeDock,
-  ZoomControl,
-} from './dualMapViewerPanels';
+import { ExportModal } from './panels/ExportModal';
+import { HeaderInfoButton, HeaderOverflowButton, HeaderOverflowMenu } from './panels/HeaderMenus';
+import { HelpModal } from './panels/HelpModal';
+import { InfoModal } from './panels/InfoModal';
+import { ErrorToast, ImageryUnavailableBanner, Map2ControlBar, Map2TitleBadge, ZoomControl } from './panels/MapControls';
+import { PlaybackExitModal } from './panels/PlaybackExitModal';
+import { TimeDock } from './panels/TimeDock';
 import { useImageAdjustments } from './useImageAdjustments';
 import { useViewerPanelsState } from './useViewerPanelsState';
 import { readShareSnapshotFromUrl, type AnimationPreset, type ShareSnapshot, type ThemeMode } from './shareSnapshot';
